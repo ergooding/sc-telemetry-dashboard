@@ -1,0 +1,834 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SC Telemetry</title>
+<style>
+:root{--bg:#0a0e13;--card:#111821;--line:#1f2b3a;--fg:#d3dce8;--dim:#7a8a9c;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--acc:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+#top{position:sticky;top:0;z-index:5}
+header{background:#0d141c;border-bottom:1px solid var(--line);padding:8px 14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header b{font-size:15px;letter-spacing:.5px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-right:6px}
+.dot.on{background:var(--ok)}.dot.stale{background:var(--warn)}
+main{padding:12px}
+.panel{display:none;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}.panel.active{display:grid}
+.card.mid{grid-column:1/-1;max-width:780px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card h2{margin:0 0 8px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);font-weight:600}
+.card.wide{grid-column:1/-1}
+.empty{color:var(--dim);font-style:italic}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px}
+.kv .k{color:var(--dim)}.kv .v{text-align:right;font-variant-numeric:tabular-nums}
+.big{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.big div{background:#0c1219;border-radius:6px;padding:6px 8px}
+.big .n{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}.big .u{font-size:11px;color:var(--dim)}.big .l{font-size:10px;color:var(--dim);letter-spacing:1px}
+.bar{height:7px;background:#0c1219;border-radius:4px;overflow:hidden;margin:2px 0 6px}
+.bar>i{display:block;height:100%;background:var(--acc)}
+.bar.ok>i{background:var(--ok)}.bar.warn>i{background:var(--warn)}.bar.bad>i{background:var(--bad)}
+.row{display:flex;justify-content:space-between;gap:8px}
+.pills{display:flex;flex-wrap:wrap;gap:5px}
+.pill{padding:2px 8px;border-radius:10px;font-size:11px;border:1px solid var(--line);background:#0c1219;color:var(--dim)}
+.pill.on{color:#0a0e13;background:var(--ok);border-color:var(--ok);font-weight:600}
+.pill.off{color:var(--bad);border-color:#5b2323}
+.pill.ni{opacity:.45}
+.ann{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.ann div{text-align:center;padding:4px 0;border-radius:5px;font-size:11px;font-weight:600;background:#0c1219;color:#475569}
+.ann .NOMINAL{color:var(--ok)}.ann .MINOR_ON{background:#3b2f08;color:var(--warn)}.ann .MAJOR_ON{background:#4a1515;color:var(--bad)}
+.ann .MINOR_FLASHING{background:#3b2f08;color:var(--warn);animation:bl 1s steps(2) infinite}.ann .MAJOR_FLASHING{background:#4a1515;color:var(--bad);animation:bl .6s steps(2) infinite}
+@keyframes bl{50%{opacity:.35}}
+.crumb{color:var(--acc)}.crumb span+span::before{content:" › ";color:var(--dim)}
+.wp{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:12px}
+.good{color:var(--ok)}.badc{color:var(--bad)}.warnc{color:var(--warn)}
+#log{max-height:420px;overflow:auto;font:12px Consolas,monospace}
+#log div{padding:1px 4px;border-bottom:1px solid #141d28;white-space:nowrap}
+#log .t{color:var(--dim)}#log .p{color:#93c5fd}#log .o{color:var(--dim)}#log .n{color:#fcd34d}
+#log .action{background:#2a2410}#log .game_event{background:#2a1d10}#log .section{background:#10261b}#log .conn{background:#2a1418}
+.ctl{display:flex;gap:12px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+input[type=text]{background:#0a0e13;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:3px 7px;width:230px}
+details summary{cursor:pointer;color:var(--dim)}
+#fields{max-height:380px;overflow:auto;font:12px Consolas,monospace}
+#fields div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #141d28}
+#fields .k{color:#93c5fd}
+
+.ctrl-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+button.arm{padding:4px 12px;border-radius:5px;border:1px solid var(--line);background:#1b2431;color:var(--fg);cursor:pointer;font-weight:600}
+button.arm.on{background:#7a1f1f;border-color:#b33;color:#fff}
+#toast{color:var(--dim)}#toast.ok{color:var(--ok)}#toast.bad{color:var(--bad)}
+.grp{border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:4px 8px;background:#0e151d}
+.grp summary{cursor:pointer;color:var(--fg);font-weight:600}.grp summary small{color:var(--dim);font-weight:400;margin-left:6px}
+.btns{display:flex;flex-wrap:wrap;gap:5px;padding:6px 0}
+.act{padding:4px 9px;border-radius:5px;border:1px solid #2b3a4e;background:#16212e;color:var(--fg);cursor:pointer;font-size:12px;user-select:none}
+.act:hover:not(:disabled){border-color:var(--acc)}
+.act:disabled{opacity:.28;cursor:not-allowed}
+.act.on{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.act.danger{border-color:#7a2a2a;color:#fca5a5}
+.act.hold::after{content:" ⏱";opacity:.6}
+body.locked .act{opacity:.28;cursor:not-allowed}
+.warnbox{background:#3b2f08;border:1px solid #6b5410;color:var(--warn);border-radius:6px;padding:5px 8px;margin-bottom:8px;font-size:12px}
+.comp{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;font-size:12px}.comp .t{color:var(--dim)}
+.foot{margin-top:8px;color:var(--dim);font-size:11px}
+a.lnk{color:var(--acc)}
+#log .wiki{background:#101c2a}
+nav#tabs{display:flex;gap:2px;background:#0b1118;border-bottom:1px solid var(--line);padding:0 10px;overflow-x:auto}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;white-space:nowrap}
+.tab:hover{color:var(--fg)}.tab.active{color:var(--fg);border-bottom-color:var(--acc)}.tab.idle:not(.active){opacity:.45}
+.tab kbd{font:10px Consolas,monospace;color:var(--dim);margin-right:6px;border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.tab .adot{display:none;width:7px;height:7px;border-radius:50%;background:var(--bad);margin-left:7px}.tab.alert .adot{display:inline-block}
+.ctxbadge{background:#16212e;border:1px solid #2b3a4e;border-radius:10px;padding:1px 10px;color:var(--acc);font-weight:600}
+label.auto{color:var(--dim);font-size:12px;cursor:pointer}
+#ctxtoast{height:0;overflow:visible;position:relative}
+#ctxtoast div{position:absolute;right:14px;top:6px;background:#16212e;border:1px solid var(--acc);color:var(--fg);padding:5px 12px;border-radius:6px;font-size:12px;box-shadow:0 4px 14px #0008;animation:fade 4s forwards}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+</style>
+<link rel="stylesheet" href="/theme.css">
+<script src="/widgets.js"></script>
+
+<div id="top">
+<header>
+  <b>SC TELEMETRY</b>
+  <span><i class="dot" id="dot"></i><span id="conn">…</span></span>
+  <span id="ctxbadge" class="ctxbadge"></span>
+  <span id="hgame"></span><span id="hperf"></span>
+  <label class="auto" title="Switch tabs automatically when what you are doing changes (ship, on foot, EVA…). Your own tab choice sticks until the context changes."><input type="checkbox" id="auto" checked> follow context</label>
+  <span id="hframes" style="margin-left:auto;color:var(--dim)"></span>
+</header>
+<nav id="tabs"></nav>
+<div id="ctxtoast"></div>
+</div>
+
+<main>
+<div class="panel" data-panel="flight">
+  <section class="card hero" id="c-ship"></section>
+  <section class="card" id="c-locale"></section>
+<section class="card" id="c-quantum"></section>
+  <section class="card" id="c-ifcs"></section>
+</div>
+<div class="panel" data-panel="systems">
+  <section class="card" id="c-power"></section>
+  <section class="card" id="c-shields"></section>
+  <section class="card" id="c-weapons"></section>
+</div>
+<div class="panel" data-panel="hangar">
+  <section class="card hero" id="c-hangar"></section>
+  <section class="card hero" id="c-planner"></section>
+</div>
+<div class="panel" data-panel="pilot">
+  <section class="card hero" id="c-foot"></section>
+  <section class="card" id="c-locale2"></section>
+</div>
+<div class="panel" data-panel="shops">
+  <section class="card hero" id="c-shops"></section>
+</div>
+<div class="panel" data-panel="mission">
+  <section class="card" id="c-contract"></section>
+</div>
+<div class="panel" data-panel="controls">
+  <section class="card wide" id="c-controls">
+    <h2>Controls · press-only game actions</h2>
+    <div class="ctrl-top">
+      <button class="arm" id="arm" onclick="toggleArm()">Arm controls</button>
+      <input type="text" id="aq" placeholder="search actions">
+      <label><input type="checkbox" id="hu"> hide unavailable</label>
+      <span id="toast"></span>
+    </div>
+    <div class="empty" id="ctrlnote"></div>
+    <div id="groups"></div>
+  </section>
+</div>
+<div class="panel" data-panel="settings">
+  <section class="card" id="c-set-game">
+    <h2>Game telemetry</h2>
+    <p class="help">Turn on the game's telemetry service (<b>Options → Comms</b>) and copy the passphrase shown there. Keep <i>Local Services Access</i> set to local only. This page talks to the game on this computer only.</p>
+    <label class="fl">Address<input type="text" id="set-addr" value="127.0.0.1:2942" autocomplete="off" spellcheck="false"></label>
+    <label class="fl">Passphrase<input type="password" id="set-pass" placeholder="paste the game's passphrase" autocomplete="off" spellcheck="false"></label>
+    <div class="setbtns"><button class="primary" onclick="setSave('game')">Save &amp; connect</button><button id="set-pass-clear" onclick="setClear('passphrase')">Remove passphrase</button></div>
+    <div class="setstat" id="set-game-stat"></div>
+  </section>
+  <section class="card" id="c-set-uex">
+    <h2>UEX shop prices <small>optional</small></h2>
+    <p class="help">Shop prices come from <a href="https://uexcorp.space/api" target="_blank" rel="noopener">UEX</a>, a free community service. To use them:
+      <b>1.</b> create a free account at uexcorp.space, <b>2.</b> create an <b>app</b> (API → My Apps), <b>3.</b> copy the app's <b>Bearer token</b> and paste it below. (The token from the app — not your account's Secret Key.)</p>
+    <label class="fl">Bearer token<input type="password" id="set-uex" placeholder="paste the app's Bearer token" autocomplete="off" spellcheck="false"></label>
+    <div class="setbtns"><button onclick="setTestUex()">Test token</button><button class="primary" onclick="setSave('uex')">Save token</button><button id="set-uex-clear" onclick="setClear('uex_token')">Remove token</button></div>
+    <div class="setstat" id="set-uex-stat"></div>
+  </section>
+  <section class="card" id="c-set-store">
+    <h2>Storage</h2>
+    <label class="chk"><input type="checkbox" id="set-remember"> Remember these on this computer</label>
+    <p class="help" id="set-store-help"></p>
+    <div class="setbtns"><button onclick="setForget()">Forget saved credentials</button></div>
+    <p class="help">Credentials are only ever sent to the game (passphrase) and to UEX (token). They are never written to the event log and are not shown again after saving.</p>
+  </section>
+</div>
+<div class="panel" data-panel="data">
+  <section class="card wide">
+    <h2>Event log</h2>
+    <div class="ctl">
+      <input type="text" id="q" placeholder="filter, e.g. uec, contract, power, gear, DEAD">
+      <label><input type="checkbox" id="hf" checked> hide continuous (float) churn</label>
+      <label><input type="checkbox" id="hd" checked> hide game.debug</label>
+      <label><input type="checkbox" id="pause"> pause</label>
+      <button onclick="clearLog()">clear view</button>
+    </div>
+    <div id="log"></div>
+  </section>
+  <section class="card wide">
+    <details id="fd"><summary>All live fields (<span id="fcount">0</span>)</summary>
+      <div class="ctl" style="margin-top:6px"><input type="text" id="fq" placeholder="filter paths"></div>
+      <div id="fields"></div>
+    </details>
+  </section>
+</div>
+</main>
+<footer id="foot">Data sources: <a href="https://api.star-citizen.wiki" target="_blank" rel="noopener">Star Citizen Wiki API</a> (ship specs) · <a href="https://uexcorp.space" target="_blank" rel="noopener">UEX</a> (community shop prices).
+  Community-run and free to use — please support them:
+  <a href="https://www.patreon.com/uexcorp/membership" target="_blank" rel="noopener">UEX on Patreon</a> ·
+  <a href="https://ko-fi.com/starcitizentools" target="_blank" rel="noopener">Star Citizen Wiki on Ko-fi</a> ·
+  <a href="https://www.patreon.com/starcitizentools" target="_blank" rel="noopener">…or Patreon</a>.
+  Unofficial fan tool; not affiliated with CIG, UEX or the Wiki.</footer>
+
+<script>
+let S = {}, ST = {};
+const $ = id => document.getElementById(id);
+const g = (p, d = null) => (p in S ? S[p] : d);
+const has = pre => { for (const k in S) if (k.startsWith(pre)) return true; return false; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const PRE = ['VEHICLE_MASTER_MODE_','ACTOR_LOCOMOTION_STATE_','ACTOR_CREW_ROLE_','ACTOR_OPERATOR_MODE_','QUANTUM_TRAVEL_STATE_','GAME_STATE_','VEHICLE_TYPE_','VEHICLE_COMPONENT_DEPLOYMENT_STATE_','DOOR_OPEN_STATE_','DOOR_LOCK_STATE_','ANNUNCIATOR_STATE_'];
+const en = v => { if (typeof v !== 'string') return v ?? '—'; for (const p of PRE) if (v.startsWith(p)) return v.slice(p.length).replace(/_/g, ' '); return v; };
+const num = (v, d = 0) => v == null ? '—' : Number(v).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
+const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+const bar = (f, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(1, f || 0)) * 100}%"></i></div>`;
+const lvl = (f, lowBad = true) => lowBad ? (f < .15 ? 'bad' : f < .4 ? 'warn' : 'ok') : (f > .85 ? 'bad' : f > .6 ? 'warn' : 'ok');
+const kv = rows => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join('')}</div>`;
+const dur = s => { s = Math.max(0, Math.ceil(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const dist = m => m == null ? '—' : m < 1000 ? num(m) + ' m' : m < 1e6 ? num(m / 1e3, 1) + ' km' : m < 1e9 ? num(m / 1e6, 2) + ' Mm' : num(m / 1e9, 2) + ' Gm';
+const card = (id, title, body) => { $(id).innerHTML = `<h2>${title}</h2>${body}`; };
+const none = t => `<div class="empty">${t}</div>`;
+const pill = (label, on, state) => `<span class="pill ${state ?? (on ? 'on' : 'off')}">${label}</span>`;
+
+function render() {
+  // header
+  const note = ST.note || '';
+  const stale = ST.connected && ST.last_frame_ts && (Date.now() / 1000 - ST.last_frame_ts) > 5;
+  $('dot').className = 'dot ' + (stale ? 'stale' : ST.connected ? 'on' : '');
+  $('conn').textContent = stale ? 'STALE' : ST.connected ? 'Connected' : note || 'Offline';
+  const gm = g('game.game_mode');
+  $('hgame').textContent = ST.connected ? `${en(g('game.state'))} · ${gm || 'mode ?'}${g('game.menu_open') ? ' · MENU' : ''}` : '';
+  const fps = g('game.debug.fps');
+  $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
+  $('hframes').textContent = `frames ${ST.frames ?? 0}`;
+
+  const inVeh = has('vehicle.');
+  const hc = {g, has, SP, en, num, esc, dur, dist};
+  const nm = g('vehicle.state.name');
+  card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
+  card('c-power', 'Power & warnings', HUD.power(hc));
+  card('c-shields', 'Shields & hull', HUD.shields(hc));
+
+  // ---- IFCS
+  const F = 'vehicle.state.flight.settings.';
+  if (!has(F)) card('c-ifcs', 'Flight control (IFCS)', none('No data'));
+  else {
+    const sets = [['ifcs_coupled', 'Coupled'], ['ifcs_esp', 'ESP'], ['ifcs_g_safe', 'G-safe'], ['ifcs_cruise_mode', 'Cruise'], ['ifcs_speed_limiter', 'Speed limiter'], ['ifcs_proximity_assist', 'Prox assist'], ['ifcs_proximity_assist_landing', 'Prox (landing)'], ['ifcs_stability', 'Stability'], ['ifcs_core', 'IFCS core'], ['ifcs_gravity_compensation', 'Grav comp'], ['ifcs_wind_compensation', 'Wind comp'], ['ifcs_command_behaviour', 'Command']];
+    const flags = [['advanced_hud_enabled_scm', 'Adv HUD SCM'], ['advanced_hud_enabled_nav', 'Adv HUD NAV'], ['advanced_hud_labels', 'HUD labels'], ['course_prediction', 'Course pred'], ['flight_light_amplification', 'Light amp'], ['ifcs_spacebreak_enables_boost', 'Spacebrake→boost'], ['ifcs_g_safe_disabled_by_boost', 'Boost kills G-safe']];
+    card('c-ifcs', 'Flight control (IFCS)',
+      `<div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active')) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
+       <div style="height:8px"></div><div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k))).join('')}</div>`);
+  }
+
+  card('c-locale', 'Local situation', HUD.locale(hc));
+  card('c-foot', 'Operator status', HUD.onfoot(hc));
+  card('c-locale2', 'Local situation', HUD.locale(hc));
+  card('c-quantum', 'Quantum drive', HUD.quantum(hc));
+
+  // ---- weapons
+  if (!has('weapons.')) card('c-weapons', 'Weapons', none('No weapon controls'));
+  else {
+    const n = g('weapons.weapons.#len', 0), ws = [];
+    for (let i = 0; i < n; i++) ws.push([g(`weapons.weapons[${i}].name`), g(`weapons.weapons[${i}].is_powered`), g(`weapons.weapons[${i}].ready_to_fire`), g(`weapons.weapons[${i}].contained_in_preset`)]);
+    const cn = g('weapons.countermeasures.#len', 0), cms = [];
+    for (let i = 0; i < cn; i++) cms.push(`${en(g(`weapons.countermeasures[${i}].type`)).replace('COUNTERMEASURE TYPE ', '')}: <b>${g(`weapons.countermeasures[${i}].amount`)}</b>`);
+    const sf = [['staggered_fire', 'Staggered'], ['gimbals_locked', 'Gimbals locked'], ['precision_lines', 'Prec lines'], ['use_lag_pips', 'Lag pips'], ['use_single_pips', 'Single pip'], ['use_fading_pips', 'Fading pips'], ['magnified_ui', 'Magnified UI']];
+    card('c-weapons', `Weapons · ${esc(g('weapons.preset_name', '?'))}`,
+      `<div class="wp">${ws.map(w => `<span style="${w[3] ? '' : 'color:var(--dim)'}">${esc(w[0])}</span><span class="${w[1] ? (w[2] ? 'good' : 'warnc') : 'badc'}">${w[1] ? (w[2] ? 'READY' : 'powered') : 'OFF'}</span>`).join('')}</div>
+       ${cms.length ? `<div style="margin-top:8px">${cms.join(' · ')}</div>` : ''}
+       <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k))).join('')}</div>`);
+  }
+
+  // ---- contract
+  const C = 'actor.state.tracked_contract.';
+  if (g(C + 'revision') == null) card('c-contract', 'Tracked contract', none('No contract tracked'));
+  else {
+    const ends = g(C + 'details.ends_at_unix_ms'), now = g('header.game_time_unix_ms');
+    card('c-contract', 'Tracked contract',
+      g(C + 'details.title') == null ? none('Waiting for contract details…') :
+      `<div style="font-size:15px;font-weight:600;margin-bottom:2px">${esc(g(C + 'details.title'))}</div>
+       <div style="color:var(--dim);margin-bottom:8px">${esc(g(C + 'details.giver_name') || '')}</div>
+       ${g(C + 'details.current_objective.text') ? `<div style="margin-bottom:8px">▸ ${esc(g(C + 'details.current_objective.text'))}</div>` : ''}
+       <div class="row"><span>Objectives</span><span>${g(C + 'details.objectives_completed')} / ${g(C + 'details.objectives_total')}</span></div>
+       ${bar((g(C + 'details.objectives_total') || 0) ? g(C + 'details.objectives_completed') / g(C + 'details.objectives_total') : 0, 'ok')}
+       ${ends != null && now != null ? `<div class="row"><span>Time left</span><span class="${(ends - now) < 300000 ? 'badc' : ''}">${dur((ends - now) / 1000)}</span></div>` : ''}`);
+  }
+
+  renderFields();
+  ui();
+}
+
+function renderFields() {
+  if (!$('fd').open) return;
+  const q = $('fq').value.toLowerCase(), keys = Object.keys(S).filter(k => !q || k.toLowerCase().includes(q)).sort();
+  $('fcount').textContent = Object.keys(S).length;
+  $('fields').innerHTML = keys.map(k => `<div><span class="k">${esc(k)}</span><span>${esc(typeof S[k] === 'number' && !Number.isInteger(S[k]) ? S[k].toFixed(3) : S[k])}</span></div>`).join('');
+}
+
+// ---- event log
+let after = 0;
+const log = $('log');
+function clearLog() { log.innerHTML = ''; }
+const fv = v => v === null ? '∅' : typeof v === 'number' ? (Number.isInteger(v) ? v : v.toFixed(3)) : esc(en(v));
+function addEv(e) {
+  const d = document.createElement('div'); d.className = e.type;
+  let body;
+  if (e.type === 'change') body = `<span class="p">${esc(e.path)}</span> <span class="o">${fv(e.old)}</span> → <span class="n">${fv(e.new)}</span>`;
+  else if (e.type === 'game_event') body = '<b>EVENT</b> ' + esc(e.event);
+  else if (e.type === 'action') body = `<b>ACTION</b> ${esc(e.action)}${e.hold_ms ? ' hold ' + e.hold_ms + 'ms' : ''} → <span class="${e.status === 'OK' ? 'n' : 'p'}">${esc(e.status)}</span> ${esc(e.message || '')}`;
+  else if (e.type === 'wiki') body = `<b>WIKI</b> GET ${esc(e.path)} → ${esc(e.status)}${e.bytes != null ? ' (' + e.bytes + ' B' + (e.conditional ? ', conditional' : '') + ')' : ''}`;
+  else if (e.type === 'section') body = `section <b>${esc(e.section)}</b> ${e.present ? 'APPEARED' : 'GONE'}`;
+  else body = 'conn ' + esc(JSON.stringify(e, (k, v) => ['id', 'ts', 'type'].includes(k) ? undefined : v));
+  d.innerHTML = `<span class="t">${e.ts.slice(11, 23)}</span> ${body}`;
+  log.insertBefore(d, log.firstChild);
+}
+async function pollEvents() {
+  if (!$('pause').checked) {
+    try {
+      const q = encodeURIComponent($('q').value);
+      const r = await (await fetch(`/api/events?after=${after}&limit=500&q=${q}`)).json();
+      for (const e of r.events) {
+        after = Math.max(after, e.id);
+        if (e.type === 'change') {
+          if ($('hf').checked && e.float) continue;
+          if ($('hd').checked && e.path.startsWith('game.debug')) continue;
+          if (e.path.endsWith('.#len') || e.path.endsWith('universe_time_unix_ms')) continue;
+        }
+        addEv(e);
+      }
+      after = Math.max(after, r.max_id);
+      while (log.childElementCount > 1500) log.lastChild.remove();
+    } catch (e) {}
+  }
+  setTimeout(pollEvents, 1000);
+}
+async function pollState() {
+  try {
+    [S, ST] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/api/status').then(r => r.json())]);
+    ARMED = !!ST.armed; CONTROL = ST.control !== false;
+    render(); updateControls();
+  } catch (e) { ST = {connected: false, note: 'collector unreachable'}; S = {}; render(); }
+  setTimeout(pollState, 500);
+}
+$('q').addEventListener('input', () => { after = 0; clearLog(); });
+$('fq').addEventListener('input', renderFields);
+$('fd').addEventListener('toggle', renderFields);
+
+// ================= controls =================
+let ACTIONS = [], ARMED = false, CONTROL = true;
+const CAT = {lights_controller:'Lights',player:'Player',player_choice:'Player choice',player_emotes:'Emotes',player_input_optical_tracking:'VR / head tracking / voice',seat_general:'Seat, doors & modes',spaceship_docking:'Docking',spaceship_general:'Ship general',spaceship_mining:'Mining',spaceship_movement:'Flight & IFCS',spaceship_power:'Power',spaceship_quantum:'Quantum',spaceship_radar:'Radar',spaceship_salvage:'Salvage',spaceship_scanning:'Scanning',spaceship_target_hailing:'Target hailing',spaceship_weapons:'Weapons'};
+const DANGER = new Set(['v_self_destruct','v_eject','v_emergency_exit','v_jettison_volatile_cargo']);
+const label = n => n.replace(/^v_/, '').replace(/^vehicle_/, '').replace(/_/g, ' ');
+// action-name pattern -> [state path, requires .enabled]. on/off/set variants are disabled when already in that state.
+const STATE = [
+  [/^v_lights/, 'vehicle.state.lights_enabled'],
+  [/^v_power_(set_|toggle)(on|off)?$/, 'vehicle.state.power.powerplants'],
+  [/^v_power_\w*shields/, 'vehicle.state.power.shield_generators'],
+  [/^v_power_\w*thrusters/, 'vehicle.state.power.engines'],
+  [/^v_power_\w*weapons/, 'vehicle.state.power.weapons'],
+  [/^v_ifcs_(gsafe|toggle_gforce_safety)/, F_('ifcs_g_safe'), true],
+  [/^v_ifcs_toggle_esp/, F_('ifcs_esp'), true],
+  [/^v_ifcs_command/, F_('ifcs_command_behaviour'), true],
+  [/^v_ifcs_core/, F_('ifcs_core'), true],
+  [/^v_ifcs_gravity_compensation/, F_('ifcs_gravity_compensation'), true],
+  [/^v_ifcs_proximity_assist/, F_('ifcs_proximity_assist'), true],
+  [/^v_ifcs_speed_limiter_(on|off|toggle)/, F_('ifcs_speed_limiter'), true],
+  [/^v_ifcs_stability/, F_('ifcs_stability'), true],
+  [/^v_ifcs_wind_compensation/, F_('ifcs_wind_compensation'), true],
+  [/^v_light_amplification/, 'vehicle.state.flight.settings.flight_light_amplification'],
+  [/^v_weapon_staggered_fire/, 'weapons.settings.staggered_fire'],
+  [/^v_weapon_ui_scale/, 'weapons.settings.magnified_ui'],
+  [/^v_weapon_pip_prec_line/, 'weapons.settings.precision_lines'],
+  [/^v_weapon_pip_fade/, 'weapons.settings.use_fading_pips'],
+  [/^v_weapon_gimbals_state_set_(locked|unlocked)/, 'weapons.settings.gimbals_locked'],
+];
+function F_(k) { return 'vehicle.state.flight.settings.' + k; }
+function actState(n) {
+  for (const [re, path, needEnabled] of STATE) {
+    if (!re.test(n)) continue;
+    let p = path, enabled = true;
+    if (needEnabled) { enabled = g(path + '.enabled'); p = path + '.active'; }
+    const v = g(p);
+    return {v, enabled, kind: /(_on|_set_on|set_locked)$/.test(n) ? 'on' : /(_off|_set_off|set_unlocked)$/.test(n) ? 'off' : 'toggle'};
+  }
+  return null;
+}
+function availability(a) {
+  const n = a.name, c = a.category;
+  if (!ST.connected) return [false, 'not connected to the game'];
+  if (g('game.state') !== 'GAME_STATE_IN_GAME') return [false, 'game is not in-game'];
+  if (g('game.menu_open')) return [false, 'a menu is open'];
+  const seated = g('actor.state.locomotion') === 'ACTOR_LOCOMOTION_STATE_SEATED';
+  const veh = has('vehicle.'), pilot = seated && veh && g('actor.state.crew_role') === 'ACTOR_CREW_ROLE_PILOT';
+  const mode = g('actor.state.operator_mode');
+  if (['player', 'player_choice', 'player_emotes', 'player_input_optical_tracking'].includes(c)) return [true, ''];
+  if (c === 'seat_general') return seated ? [true, ''] : [false, 'you must be seated'];
+  if (c === 'spaceship_mining') return seated && mode === 'ACTOR_OPERATOR_MODE_MINING' ? [true, ''] : [false, 'needs mining operator mode'];
+  if (c === 'spaceship_salvage') return seated && mode === 'ACTOR_OPERATOR_MODE_SALVAGE' ? [true, ''] : [false, 'needs salvage operator mode'];
+  if (c === 'spaceship_scanning') return seated && mode === 'ACTOR_OPERATOR_MODE_SCANNING' ? [true, ''] : [false, 'needs scanning operator mode'];
+  if (c === 'spaceship_weapons') return seated && has('weapons.') ? [true, ''] : [false, 'needs weapon controls (seated in a ship)'];
+  if (c === 'spaceship_radar' || c === 'spaceship_target_hailing') return seated && veh ? [true, ''] : [false, 'needs to be seated in a ship'];
+  // everything else is pilot-seat ship control
+  if (!pilot) return [false, 'needs the pilot seat of a ship'];
+  if (/^v_(transform|vtol)/.test(n)) {
+    const k = /^v_vtol/.test(n) ? 'vehicle.state.flight.state.vtol' : 'vehicle.state.flight.state.transformation';
+    if (g(k) == null) return [false, 'this ship has no ' + (/vtol/.test(n) ? 'VTOL' : 'transform')];
+  }
+  if (/^v_master_mode/.test(n) && g('vehicle.state.master_mode.mode') == null) return [false, 'this ship has no master modes'];
+  if (n === 'v_deploy_landing_system' && /DEPLOY(ED|ING)$/.test(g('vehicle.state.flight.state.gear') || '')) return [false, 'gear already deployed'];
+  if (n === 'v_retract_landing_system' && (/RETRACT(ED|ING)$/.test(g('vehicle.state.flight.state.gear') || '') || g('vehicle.state.flight.state.is_landed'))) return [false, 'gear already retracted (or landed)'];
+  const st = actState(n);
+  if (st) {
+    if (st.enabled === false) return [false, 'not installed on this ship'];
+    if (st.v != null && st.kind === 'on' && st.v === true) return [false, 'already on'];
+    if (st.v != null && st.kind === 'off' && st.v === false) return [false, 'already off'];
+  }
+  return [true, ''];
+}
+
+function buildControls(list) {
+  ACTIONS = list;
+  const by = {}; for (const a of list) (by[a.category] ||= []).push(a);
+  $('groups').innerHTML = '';
+  for (const cat of Object.keys(by).sort()) {
+    const d = document.createElement('details'); d.className = 'grp'; d.dataset.cat = cat;
+    d.innerHTML = `<summary>${CAT[cat] || cat}<small></small></summary><div class="btns"></div>`;
+    const box = d.querySelector('.btns');
+    for (const a of by[cat]) {
+      const b = document.createElement('button'); b.className = 'act' + (a.holdable ? ' hold' : '') + (DANGER.has(a.name) ? ' danger' : '');
+      b.textContent = label(a.name); b.dataset.name = a.name; a.el = b;
+      if (a.holdable) {
+        let t0 = 0;
+        b.addEventListener('pointerdown', e => { if (b.disabled) return; t0 = performance.now(); b.setPointerCapture(e.pointerId); b.style.borderColor = 'var(--warn)'; });
+        const up = () => { if (!t0) return; const ms = Math.max(100, Math.round(performance.now() - t0)); t0 = 0; b.style.borderColor = ''; fire(a, ms); };
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+      } else b.addEventListener('click', () => fire(a, 0));
+      box.appendChild(b);
+    }
+    $('groups').appendChild(d);
+  }
+}
+function updateControls() {
+  const q = $('aq').value.toLowerCase(), hu = $('hu').checked, armed = ARMED && CONTROL;
+  document.body.classList.toggle('locked', !armed);
+  $('arm').textContent = !CONTROL ? 'Controls disabled (--read-only)' : ARMED ? 'ARMED — click to disarm' : 'Arm controls';
+  $('arm').className = 'arm' + (ARMED ? ' on' : ''); $('arm').disabled = !CONTROL;
+  $('ctrlnote').textContent = armed ? 'Each click sends exactly one action to the game (holdable ⏱ buttons: press and hold). Nothing is ever sent automatically.' : 'Disarmed: buttons are inert. Arm to enable them (auto-disarms after 15 min of no use).';
+  for (const d of document.querySelectorAll('.grp')) {
+    let avail = 0, shown = 0;
+    for (const a of ACTIONS.filter(x => x.category === d.dataset.cat)) {
+      const [ok, why] = availability(a), st = actState(a.name);
+      const match = !q || (a.name + ' ' + label(a.name)).toLowerCase().includes(q);
+      a.el.disabled = !(ok && armed);
+      a.el.title = ok ? (armed ? a.name : 'arm controls first') : why;
+      a.el.classList.toggle('on', st && st.v === true && st.kind !== 'toggle' || (st && st.v === true && st.kind === 'toggle'));
+      a.el.style.display = match && !(hu && !ok) ? '' : 'none';
+      if (ok) avail++; if (match && !(hu && !ok)) shown++;
+    }
+    d.style.display = shown ? '' : 'none';
+    d.querySelector('small').textContent = `${avail} available`;
+  }
+}
+let lastFire = 0;
+async function fire(a, holdMs) {
+  if (!ARMED || a.el.disabled) return;
+  if (Date.now() - lastFire < 250) return;  // the game rate-limits repeats at 200 ms
+  if (DANGER.has(a.name) && !confirm(`Really send "${label(a.name)}" to the game?`)) return;
+  lastFire = Date.now();
+  const t = $('toast'); t.className = ''; t.textContent = `sending ${a.name}…`;
+  try {
+    const r = await fetch('/api/trigger', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: JSON.stringify({action: a.name, hold_ms: holdMs || undefined})});
+    const j = await r.json();
+    if (r.ok) { t.className = j.status === 'OK' ? 'ok' : 'bad'; t.textContent = `${a.name}: ${j.status}${j.message ? ' — ' + j.message : ''}`; }
+    else { t.className = 'bad'; t.textContent = `${a.name}: ${j.error || r.status}`; if (r.status === 403) ARMED = false; }
+  } catch (e) { t.className = 'bad'; t.textContent = 'request failed'; }
+}
+async function toggleArm() {
+  const r = await fetch('/api/arm', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: JSON.stringify({on: !ARMED})});
+  const j = await r.json(); ARMED = !!j.armed; updateControls();
+}
+async function syncActions() {
+  try { const l = await (await fetch('/api/actions')).json(); if (l.length && l.length !== ACTIONS.length) buildControls(l); } catch (e) {}
+  setTimeout(syncActions, 5000);
+}
+$('aq').addEventListener('input', updateControls); $('hu').addEventListener('change', updateControls);
+syncActions();
+
+// ================= stock specs (Star Citizen Wiki API, cached; feeds the gauges and the hangar planner) =================
+let SP = null;
+const ts = t => t ? new Date(t * 1000).toLocaleString() : '—';
+async function pollSpecs() {
+  try { SP = await (await fetch('/api/specs')).json(); } catch (e) {}
+  setTimeout(pollSpecs, 5000);
+}
+pollSpecs();
+
+// ================= context-aware tabs =================
+const TABS = [
+  {id: 'flight', label: 'Flight'}, {id: 'systems', label: 'Systems'}, {id: 'hangar', label: 'Hangar'}, {id: 'shops', label: 'Shops'},
+  {id: 'pilot', label: 'Pilot'}, {id: 'mission', label: 'Mission'}, {id: 'controls', label: 'Controls'}, {id: 'data', label: 'Log & data'}, {id: 'settings', label: 'Settings'}];
+const store = {get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
+const HAD_PREF = !!(location.hash.slice(1) || store.get('tab'));
+let ACTIVE = (location.hash.slice(1) || store.get('tab') || 'flight'), CTX = null, AUTO = store.get('follow') !== '0';
+if (!TABS.some(t => t.id === ACTIVE)) ACTIVE = 'flight';
+$('auto').checked = AUTO;
+$('auto').addEventListener('change', () => { AUTO = $('auto').checked; store.set('follow', AUTO ? '1' : '0'); if (AUTO && CTX) selectTab(CTX.tab); });
+
+$('tabs').innerHTML = TABS.map((t, i) => `<button class="tab" data-id="${t.id}"><kbd>${i + 1}</kbd>${t.label}<i class="adot"></i></button>`).join('');
+$('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) selectTab(b.dataset.id); });
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select') || e.ctrlKey || e.altKey || e.metaKey) return;
+  const i = parseInt(e.key, 10) - 1; if (i >= 0 && i < TABS.length) selectTab(TABS[i].id);
+});
+function selectTab(id) {
+  ACTIVE = id; store.set('tab', id); history.replaceState(null, '', '#' + id);
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.dataset.panel === id));
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.id === id));
+}
+selectTab(ACTIVE);
+
+function computeContext() {
+  if (!ST.connected) return {key: 'offline', hold: true, label: 'Offline'};
+  if (g('game.menu_open')) return {key: 'menu', hold: true, label: 'Menu open'};
+  if (g('game.state') !== 'GAME_STATE_IN_GAME') return {key: 'loading', hold: true, label: en(g('game.state'))};
+  const loco = g('actor.state.locomotion'), role = g('actor.state.crew_role'), veh = has('vehicle.'), name = g('vehicle.state.name');
+  if (loco === 'ACTOR_LOCOMOTION_STATE_SEATED') {
+    const mode = g('actor.state.operator_mode');
+    if (role === 'ACTOR_CREW_ROLE_PILOT' && veh) return {key: 'pilot', tab: 'flight', label: `Piloting · ${name || 'ship'}`};
+    if (role === 'ACTOR_CREW_ROLE_GUNNER') return {key: 'gunner', tab: 'systems', label: `Gunner${name ? ' · ' + name : ''}`};
+    return {key: 'crew', tab: veh ? 'systems' : 'pilot', label: `Crew${name ? ' · ' + name : ''}${mode ? ' · ' + en(mode).toLowerCase() : ''}`};
+  }
+  if (loco === 'ACTOR_LOCOMOTION_STATE_EVA') return {key: 'eva', tab: 'pilot', label: 'EVA'};
+  if (loco === 'ACTOR_LOCOMOTION_STATE_ON_FOOT') return {key: 'foot', tab: 'pilot', label: 'On foot'};
+  return {key: 'unknown', hold: true, label: '—'};
+}
+let toastT = 0;
+function ctxToast(msg) { const t = $('ctxtoast'); t.innerHTML = ''; const d = document.createElement('div'); d.textContent = msg; t.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => t.innerHTML = '', 4100); }
+function updateContext() {
+  const c = computeContext();
+  $('ctxbadge').textContent = c.label;
+  if (c.hold) return;
+  if (!CTX) { CTX = c; if (AUTO && !HAD_PREF) selectTab(c.tab); return; }
+  if (c.key !== CTX.key) {
+    CTX = c;
+    if (AUTO && ACTIVE !== c.tab) { selectTab(c.tab); ctxToast(`${c.label} → ${TABS.find(t => t.id === c.tab).label}`); }
+  }
+}
+
+const IN = 'vehicle.state.flight.instruments.';
+function computeAlerts() {
+  const a = {flight: [], systems: [], pilot: [], mission: []};
+  const h2 = g(IN + 'hydrogen_fuel'), qf = g(IN + 'quantum_fuel');
+  if (h2 != null && h2 < .15) a.flight.push('hydrogen fuel low');
+  if (qf != null && qf < .15) a.flight.push('quantum fuel low');
+  if (g(IN + 'boost.critical')) a.flight.push('boost reserves critical');
+  for (const k of ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'])
+    if (/MAJOR/.test(g('vehicle.state.annunciators.' + k) || '')) a.systems.push(k.toUpperCase() + ' warning');
+  const sl = g('vehicle.state.shields.level'); if (sl != null && sl < .15 && g('vehicle.state.power.shield_generators') !== false) a.systems.push('shields low');
+  const hp = g('vehicle.state.health'); if (hp != null && hp < .4) a.systems.push('hull damaged');
+  const frac = k => { const c = g('actor.vitals.' + k + '.current'), m = g('actor.vitals.' + k + '.max'); return c == null || !m ? null : c / m; };
+  const v = frac('health'); if (v != null && v < .35) a.pilot.push('health low');
+  const ox = frac('oxygen'); if (ox != null && ox < .25) a.pilot.push('oxygen low');
+  for (const k of ['hunger', 'thirst']) { const f = frac(k); if (f != null && f < .1) a.pilot.push(k + ' critical'); }
+  if ((g('actor.state.crime_stat') || 0) > 0) a.pilot.push('CrimeStat ' + g('actor.state.crime_stat'));
+  const ends = g('actor.state.tracked_contract.details.ends_at_unix_ms'), now = g('header.game_time_unix_ms');
+  if (ends != null && now != null && ends - now < 300000) a.mission.push('contract expires soon');
+  return a;
+}
+function updateTabs() {
+  const al = computeAlerts(), veh = has('vehicle.');
+  const idle = {flight: !veh, systems: !veh && !has('weapons.'), mission: g('actor.state.tracked_contract.revision') == null};
+  document.querySelectorAll('.tab').forEach(b => {
+    const id = b.dataset.id, list = al[id] || [];
+    b.classList.toggle('alert', list.length > 0); b.classList.toggle('idle', !!idle[id]);
+    b.title = list.length ? list.join(' · ') : '';
+  });
+}
+function applyOrder() {
+  const o = {}, qs = g('vehicle.state.quantum_travel.state') || '';
+  if (/ALIGNING|TRAVELING/.test(qs)) o['c-quantum'] = -1;
+  if (CTX && CTX.key === 'eva') o['c-vitals'] = -1;
+  if (CTX && CTX.key === 'gunner') o['c-weapons'] = -1;
+  document.querySelectorAll('.card[id^="c-"]').forEach(c => c.style.order = o[c.id] || 0);
+}
+function ui() { updateContext(); updateTabs(); applyOrder(); }
+
+// ================= station shops (UEX community prices, cached locally by the collector) =================
+let SH = null, SHKEY = '', SHPLACE = '', SHQ = '', SHOPEN = new Set(), SHSYS = '', SHBODY = '', HERE = '';
+function shGo(p) { if (!p) return; SHPLACE = p; SHKEY = ''; pollShops(); }
+function shHere() { SHPLACE = ''; SHSYS = ''; SHBODY = ''; SHKEY = ''; pollShops(); }
+const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+async function pollShops() {
+  try { const r = await fetch('/api/shops' + (SHPLACE ? '?place=' + encodeURIComponent(SHPLACE) : '')); const t = await r.text(); if (t !== SHKEY) { SHKEY = t; SH = JSON.parse(t); renderShops(); } } catch (e) {}
+}
+function shopToggleAll(btn, open) { btn.closest('details').querySelectorAll('details.catd').forEach(d => { d.open = open; }); }
+async function shopsRefresh() {
+  const r = await fetch('/api/shops/refresh', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: '{}'});
+  const j = await r.json(); ctxToast(j.message || j.error || 'ok'); SHKEY = ''; pollShops();
+}
+const SHKIND = {'Systems · Power Plants': 'PowerPlant', 'Systems · Coolers': 'Cooler', 'Systems · Quantum Drives': 'QuantumDrive', 'Systems · Shield Generators': 'Shield'};
+const SHSIZES = [1, 2, 3, 4], SHX = new Set(), SHWANT = new Set();
+function shKind(k) { return SHKIND[k] || SHKIND[(k || '').replace(/^Systems · /, 'Systems · ')] || null; }
+function shFind(kind, name) { for (const z of SHSIZES) { const c = CCAT[kind + ':' + z]; const it = c && (c.items || []).find(i => i.name.toLowerCase() === name.toLowerCase()); if (it) return it; } return null; }
+async function shLoad(kind) {
+  SHWANT.add(kind);
+  for (let t = 0; t < 40 && SHWANT.has(kind); t++) {
+    let pending = false;
+    await Promise.all(SHSIZES.map(async z => { const key = kind + ':' + z; if (CCAT[key] && CCAT[key].state === 'ok' && (!CCAT[key].items.length || CCAT[key].items[0].details)) return; CCAT[key] = await (await fetch(`/api/catalogue?kind=${kind}&size=${z}`)).json(); if (CCAT[key].state !== 'ok') pending = true; }));
+    renderShops(); if (!pending) break; await new Promise(r => setTimeout(r, 3000));
+  }
+  SHWANT.delete(kind);
+}
+function shToggle(kind, name) { const k = kind + '|' + name; SHX.has(k) ? SHX.delete(k) : SHX.add(k); renderShops(); if (SHX.has(k)) shLoad(kind); }
+function renderShops() {
+  const el = $('c-shops'), d = SH;
+  const hold = (el.querySelector('#shq') || {}).value;
+  const head = t => `<h2>Station shops${t ? ' · ' + t : ''}</h2>`;
+  if (!d) { el.innerHTML = head() + none('…'); return; }
+  if (d.state === 'disabled') { el.innerHTML = head() + none('Shop lookups are disabled (--no-uex).'); return; }
+  if (d.state === 'no_token') { el.innerHTML = head() + `<div class="empty">Shop prices come from <a href="https://uexcorp.space/api" target="_blank" rel="noopener">UEX</a>, a community-run service. It needs a free personal token (UEX account → API → My Apps → create an app). Add it in the <a href="#settings" onclick="selectTab('settings')">Settings</a> tab.</div>`; return; }
+  if (d.state !== 'ok') { el.innerHTML = head() + none(d.state === 'paused' ? 'UEX lookup paused (backing off) — will retry. ' + esc(d.error || '') : 'Fetching shop data from UEX (first time only; then cached for 12 h)…'); return; }
+  const T = d.tree || [], sysList = [...new Set(T.map(e => e.system))];
+  const here = d.matched ? d.place : (HERE || '');
+  if (d.matched) HERE = d.place;
+  const cur = T.find(e => e.place === (SHPLACE || d.place)) || {};
+  const sSys = SHSYS || cur.system || sysList[0] || '', bodies = [...new Set(T.filter(e => e.system === sSys).map(e => e.body))];
+  const sBody = SHBODY && bodies.includes(SHBODY) ? SHBODY : (cur.system === sSys ? cur.body : bodies[0]) || '';
+  const places = T.filter(e => e.system === sSys && e.body === sBody);
+  const opt = (v, t, sel) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(t)}</option>`;
+  const picker = `<div class="hier"><label>System<select onchange="SHSYS=this.value;SHBODY='';renderShops()">${sysList.map(x => opt(x, x, x === sSys)).join('')}</select></label>
+    <label>Body<select onchange="SHBODY=this.value;renderShops()">${bodies.map(x => opt(x, x, x === sBody)).join('')}</select></label>
+    <label>Location<select onchange="shGo(this.value)">${!places.some(e => e.place === (SHPLACE || d.place)) ? '<option value="">choose…</option>' : ''}${places.map(e => opt(e.place, `${e.place} · ${e.shops} shop${e.shops === 1 ? '' : 's'}, ${e.items} items`, e.place === (SHPLACE || d.place))).join('')}</select></label>
+    <button onclick="shHere()" ${here && !SHPLACE ? 'disabled' : ''} title="${here ? 'Back to ' + esc(here) : 'Your location is not in the UEX shop list'}">${here ? '◎ ' + esc(here) : '◎ my location'}</button></div>`;
+  const meta = `<div class="shmeta"><span>Community-reported prices — may be stale or wrong · fetched ${ago(d.fetched)}</span> <button onclick="shopsRefresh()">refresh</button></div>`;
+  if (!d.place) { el.innerHTML = head() + meta + `<div class="empty">No shop terminals matched where you are. Pick a place:</div>${picker}`; return; }
+  const q = (hold ?? SHQ).toLowerCase(); SHQ = q;
+  const fmt = v => v ? num(v) : '—';
+  const shops = d.shops.map(s => {
+    const items = s.items.filter(i => !q || (i.name + ' ' + i.cat).toLowerCase().includes(q));
+    if (!items.length) return '';
+    const hasSell = items.some(i => i.sell);
+    const groups = new Map();
+    for (const i of items) { const k = i.section && i.section !== i.cat ? i.section + ' · ' + (i.cat || 'Other') : (i.cat || 'Other'); (groups.get(k) || groups.set(k, []).get(k)).push(i); }
+    const head_ = `<tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>`;
+    const cats = [...groups].map(([k, its]) => {
+      const key = `c|${s.id}|${k}`;
+      const kind = shKind(k);
+      const rows = its.map(i => {
+        if (!kind) return `<tr><td>${esc(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
+        const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
+        const info = it ? `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}` : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
+        return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
+      }).join('');
+      const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0));
+      return `<details class="catd" data-key="${esc(key)}" ${SHOPEN.has(key) || q ? 'open' : ''}><summary>${esc(k)} <small>${its.length}${isFinite(lo) && hi ? ' · ' + (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''}</small></summary><table class="shtab">${head_}${rows}</table></details>`;
+    }).join('');
+    const key = 's|' + s.id;
+    return `<details data-key="${key}" ${SHOPEN.has(key) || q ? 'open' : ''}><summary>${esc(s.name)} <small>${items.length} items · ${groups.size} type${groups.size === 1 ? '' : 's'}</small></summary>${groups.size > 1 ? `<div class="catbtns"><button onclick="shopToggleAll(this,true)">expand all</button><button onclick="shopToggleAll(this,false)">collapse all</button></div>` : ''}${cats}</details>`;
+  }).join('');
+  el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + meta + picker + `<div class="ctl"><input type="text" id="shq" placeholder="filter items, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>` + (shops || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.'));
+  const inp = el.querySelector('#shq'); inp.addEventListener('input', () => { SHQ = inp.value; renderShops(); const n = $('shq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+  el.querySelectorAll('details').forEach(x => x.addEventListener('toggle', () => { if (SHQ) return; x.open ? SHOPEN.add(x.dataset.key) : SHOPEN.delete(x.dataset.key); }));
+}
+
+// ================= hangar + loadout planner =================
+let HG = {ships: [], current: null}, HGKEY = '', SEL = location.hash.includes('ship=') ? '' : (store.get('selship') || ''), PL = null, PLKEY = '';
+let LASTCUR = '';
+let WCAT = {}, CCAT = {}, PICKS = {}, LOS = [], LOADED_FOR = '', PLNAME = '';
+const compPairs = () => Object.entries((PL && PL.comp_sizes) || {}).flatMap(([k, szs]) => szs.map(z => [k, z]));
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: JSON.stringify(body)}).then(r => r.json());
+const hdur = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+const agoT = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 2 ? 'now' : m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+
+async function pollHangar() {
+  try {
+    const t = await (await fetch('/api/hangar')).text();
+    if (t !== HGKEY) { HGKEY = t; HG = JSON.parse(t); if (HG.current && HG.current !== LASTCUR) { LASTCUR = HG.current; if (SEL !== HG.current) { SEL = HG.current; store.set('selship', SEL); PL = null; PLKEY = ''; PICKS = {}; LOADED_FOR = ''; } } if (!SEL) SEL = HG.current || (HG.ships[0] && HG.ships[0].class_name) || ((HG.cached || [])[0] || {}).class_name || ''; renderHangar(); if (SEL) loadPlanner(); }
+  } catch (e) {}
+}
+function selectShip(cls) { SEL = cls; store.set('selship', cls); PL = null; PLKEY = ''; PICKS = {}; LOADED_FOR = ''; renderHangar(); renderPlanner(); loadPlanner(); }
+function renderHangar() {
+  const el = $('c-hangar');
+  const rows = HG.ships.map(sh => `<div class="shiprow ${sh.class_name === SEL ? 'sel' : ''}" onclick="selectShip('${sh.class_name}')">
+    <button class="star ${sh.mine ? 'on' : ''}" title="${sh.mine ? 'marked as yours' : 'mark as one of your ships'}" onclick="event.stopPropagation();post('/api/hangar/mine',{class:'${sh.class_name}',mine:${!sh.mine}}).then(()=>{HGKEY='';pollHangar()})">${sh.mine ? '★' : '☆'}</button>
+    <div class="sn"><b>${esc(sh.name || sh.class_name)}</b><small>${esc(sh.maker || '')}${sh.class_name === HG.current ? ' · <span class="good">IN USE NOW</span>' : ''}</small></div>
+    <div class="sm">${hdur(sh.seconds)} aboard<small>${sh.visits} visit${sh.visits === 1 ? '' : 's'} · ${agoT(sh.last_seen)}${sh.pilot_seconds ? ' · piloted ' + hdur(sh.pilot_seconds) : ''}</small></div>
+    <button class="x" title="remove from log" onclick="event.stopPropagation();if(confirm('Remove ${esc(sh.name || sh.class_name)} from the log?'))post('/api/hangar/forget',{class:'${sh.class_name}'}).then(()=>{HGKEY='';pollHangar()})">×</button></div>`).join('');
+  const cached = (HG.cached || []).map(c => `<div class="shiprow ${c.class_name === SEL ? 'sel' : ''}" onclick="selectShip('${c.class_name}')"><span></span><div class="sn"><b>${esc(c.name || c.class_name)}</b><small>${esc(c.maker || '')} · wiki data cached, not flown</small></div><span></span><span></span></div>`).join('');
+  el.innerHTML = `<h2>Hangar · ships seen while flying</h2>` + (rows || none('Nothing yet. Get into a ship and it is logged here automatically.')) + cached +
+    `<div class="empty" style="margin-top:8px">Telemetry only reports the vehicle you are in, so this is a log of ships you have been aboard, not a list of what you own. Star the ones that are yours. Stored locally.</div>`;
+}
+async function loadPlanner() {
+  if (!SEL) return;
+  try {
+    const t = await (await fetch('/api/planner?class=' + encodeURIComponent(SEL))).text();
+    if (t !== PLKEY) { PLKEY = t; PL = JSON.parse(t); }
+    if (PL && PL.state === 'ok') {
+      await Promise.all(PL.sizes.map(async sz => { if (WCAT[sz] && WCAT[sz].state === 'ok') return; WCAT[sz] = await (await fetch('/api/weapons?size=' + sz)).json(); }));
+      await Promise.all(compPairs().map(async ([k, z]) => { const key = k + ':' + z; if (CCAT[key] && CCAT[key].state === 'ok' && (!CCAT[key].items.length || CCAT[key].items[0].details)) return; CCAT[key] = await (await fetch(`/api/catalogue?kind=${k}&size=${z}`)).json(); }));
+      if (LOADED_FOR !== SEL) { LOADED_FOR = SEL; PICKS = {}; PLNAME = ''; LOS = (await (await fetch('/api/loadouts?ship=' + SEL)).json()).loadouts; }
+    }
+  } catch (e) {}
+  renderPlanner();
+  if (!PL || PL.state === 'fetching' || (PL.sizes || []).some(sz => !WCAT[sz] || WCAT[sz].state !== 'ok') || compPairs().some(([k, z]) => !CCAT[k + ':' + z] || CCAT[k + ':' + z].state !== 'ok' || (CCAT[k + ':' + z].items.length && !CCAT[k + ':' + z].items[0].details))) setTimeout(loadPlanner, 4000);
+}
+const catItem = cls => { for (const sz in WCAT) { const it = ((WCAT[sz] || {}).items || []).find(i => i.class_name === cls); if (it) return it; } for (const k in CCAT) { const it = ((CCAT[k] || {}).items || []).find(i => i.class_name === cls); if (it) return it; } return null; };
+const f1 = v => v == null ? '—' : num(v, 1);
+const CEXP = new Set();
+const cbadge = it => it ? `<span class="cls c-${esc((it.class || 'x').toLowerCase())}">${esc(it.class || '?')}</span><span class="grd">${it.grade ? 'Grade ' + esc(it.grade) : ''}</span>` : '';
+const peersOf = it => (it && it.kind ? [5, 4, 3, 2, 1].flatMap(z => ((CCAT[it.kind + ':' + z] || {}).items || [])).filter(p => p.size === it.size) : []);
+const cdetail = (it, stock) => it && it.kind ? HUD.component(it, peersOf(it), stock) : it && it.details ? `<div class="cdet">${it.details.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '<div class="cdet dim">Details load with the next catalogue refresh.</div>';
+function cToggle(id) { CEXP.has(id) ? CEXP.delete(id) : CEXP.add(id); renderPlanner(); }
+const CKIND = {
+  Shield: {label: 'Shield generators', key: 's.hp', cols: [['hp', 'Shield HP', v => num(v)], ['regen', 'Regen /s', v => num(v)], ['delay', 'Down delay', v => f1(v) + ' s']]},
+  PowerPlant: {label: 'Power plants', key: 's.segs', cols: [['segs', 'Power segments', v => num(v)]]},
+  Cooler: {label: 'Coolers', key: 's.segs', cols: [['segs', 'Cooling segments', v => num(v)]]},
+  QuantumDrive: {label: 'Quantum drive', key: 's.speed', cols: [['speed', 'Speed Mm/s', f1], ['spool', 'Spool', v => f1(v) + ' s'], ['cooldown', 'Cooldown', v => f1(v) + ' s']]},
+  Radar: {label: 'Radar', key: 's.ir', cols: [['ir', 'IR', v => num(v, 2)], ['em', 'EM', v => num(v, 2)], ['cs', 'Cross-sec.', v => num(v, 2)]]}
+};
+const ckey = (it, kind) => (it && it.s && it.s[CKIND[kind].key.slice(2)]) || 0;
+function compTotals(useStock) {
+  const t = {hp: 0, regen: 0, gen: 0, draw: 0, cool: 0, speed: 0, spool: null, cost: 0, unknown: 0};
+  for (const c of PL.components || []) {
+    const cls = useStock ? c.stock : pick(c), it = catItem(cls); if (!it) { if (c.editable) t.unknown++; continue; }
+    const st = it.s || {};
+    if (c.type === 'Shield') { t.hp += st.hp || 0; t.regen += st.regen || 0; }
+    else if (c.type === 'PowerPlant') t.gen += st.segs || 0;
+    else if (c.type === 'Cooler') t.cool += st.segs || 0;
+    else if (c.type === 'QuantumDrive') { t.speed = Math.max(t.speed, st.speed || 0); t.spool = st.spool; }
+    if (c.type !== 'PowerPlant') t.draw += it.power || 0;
+    if (!useStock && PICKS[c.port_id] && PICKS[c.port_id] !== c.stock) t.cost += it.price || 0;
+  }
+  return t;
+}
+const tidy = t => String(t || '').replace(/^port_?Name/i, '').replace(/^hardpoint_?/i, '').replace(/_/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+function pick(spot) { return PICKS[spot.port_id] || spot.stock; }
+function setPick(id, cls) { if (cls) PICKS[id] = cls; else delete PICKS[id]; renderPlanner(); }
+function setAll(grp, sz, cls) { PL.spots.filter(sp => sp.editable && sp.max === sz && sp.min <= sz && (!grp || true)).forEach(sp => { if (cls) PICKS[sp.port_id] = cls; else delete PICKS[sp.port_id]; }); renderPlanner(); }
+function totals(useStock) {
+  const t = {dps: 0, sus: 0, alpha: 0, n: 0, unknown: 0, cost: 0};
+  for (const sp of PL.spots) { const it = catItem(useStock ? sp.stock : pick(sp)); if (!it) { t.unknown++; continue; } t.n++; t.dps += it.dps || 0; t.sus += it.sustained || 0; t.alpha += it.alpha || 0; if (!useStock && PICKS[sp.port_id] && PICKS[sp.port_id] !== sp.stock) t.cost += it.price || 0; }
+  return t;
+}
+const delta = (a, b) => { const d = a - b; return Math.abs(d) < 0.5 ? '' : `<span class="${d > 0 ? 'good' : 'badc'}">${d > 0 ? '+' : ''}${num(d)}</span>`; };
+function renderPlanner() {
+  const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
+  const sh = HG.ships.find(x => x.class_name === SEL);
+  const head = `<h2>Loadout planner · ${esc((PL && PL.name) || (sh && sh.name) || SEL)}</h2>`;
+  if (!PL || PL.state === 'fetching') { el.innerHTML = head + none('Looking up this ship (first time only; then cached)…'); return; }
+  if (PL.state !== 'ok') { el.innerHTML = head + none(PL.state === 'missing' ? 'This ship is not in the wiki data.' : 'Wiki lookups are disabled.'); return; }
+  const waiting = PL.sizes.filter(sz => !WCAT[sz] || WCAT[sz].state !== 'ok').map(z => 'guns S' + z).concat(compPairs().filter(([k, z]) => !CCAT[k + ':' + z] || CCAT[k + ':' + z].state !== 'ok').map(([k, z]) => CKIND[k].label.toLowerCase() + ' S' + z));
+  const stockT = totals(true), curT = totals(false), cS = compTotals(true), cC = compTotals(false);
+  const observed = (sh && sh.weapons_seen) || [];
+  const obsDiff = observed.length && PL.spots.length && observed.slice().sort().join() !== PL.spots.map(x => x.stock).filter(Boolean).sort().join();
+  let body = '', lastGroup = null;
+  for (const sp of PL.spots) {
+    if (sp.group !== lastGroup) { lastGroup = sp.group; body += `<tr class="pgrp"><td colspan="8">${esc(tidy(sp.group))}</td></tr>`; }
+    const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock);
+    let sel = '';
+    if (sp.editable) {
+      const opts = [].concat(...PL.sizes.filter(z => z >= (sp.min || 0) && z <= (sp.max || 99)).map(z => ((WCAT[z] || {}).items || []))).sort((a, b) => (b.dps || 0) - (a.dps || 0));
+      sel = `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size}${o.grade ? ' ' + o.grade : ''} · ${num(o.dps)} dps</option>`).join('') || `<option>${esc(sp.stock_name || sp.stock || '—')}</option>`}</select>`;
+    } else sel = `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed)</small></span>`;
+    const changed = cls !== sp.stock;
+    body += `<tr class="${changed ? 'chg' : ''}"><td>${esc(tidy(sp.label))}${sp.mount ? `<small> ${esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2'))}</small>` : ''}</td><td>S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}</td><td class="sel">${sel}</td>
+      <td class="p">${it ? num(it.dps) : '—'}${st && it && changed ? ' ' + delta(it.dps || 0, st.dps || 0) : ''}</td><td class="p">${it ? num(it.sustained) : '—'}</td><td class="p">${it ? num(it.alpha) : '—'}</td><td class="p">${it && it.range ? num(it.range) + ' m' : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>`;
+  }
+  const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
+  const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
+  const tot = `<div class="totals"><div><span>BURST DPS</span><b>${num(curT.dps)}</b> ${delta(curT.dps, stockT.dps)}</div><div><span>SUSTAINED (60 s)</span><b>${num(curT.sus)}</b> ${delta(curT.sus, stockT.sus)}</div><div><span>ALPHA / VOLLEY</span><b>${num(curT.alpha)}</b> ${delta(curT.alpha, stockT.alpha)}</div><div><span>EST. COST OF CHANGES</span><b>${curT.cost + cC.cost ? num(curT.cost + cC.cost) + ' aUEC' : '—'}</b></div></div>`;
+  const chip = (l, v, sv, fmt = num, inv = false) => `<div><span>${l}</span><b>${fmt(v)}</b> ${Math.abs(v - sv) > 0.005 ? `<span class="${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</span>` : ''}</div>`;
+  const hasC = (PL.components || []).length;
+  const ctot = hasC ? `<div class="totals">${cS.hp || cC.hp ? chip('SHIELD HP', cC.hp, cS.hp) + chip('SHIELD REGEN /s', cC.regen, cS.regen) : ''}${chip('POWER SEGMENTS (gen)', cC.gen, cS.gen)}${chip('DRAWN BY SHIELD/COOL/QD/RADAR', cC.draw, cS.draw, num, true)}${chip('COOLING SEGMENTS', cC.cool, cS.cool)}${cS.speed || cC.speed ? chip('QD SPEED Mm/s', cC.speed, cS.speed, f1) : ''}</div>` : '';
+  let ctab = '';
+  for (const kind of Object.keys(CKIND)) {
+    const rows = (PL.components || []).filter(c => c.type === kind); if (!rows.length) continue;
+    const K = CKIND[kind];
+    ctab += `<table class="shtab plan"><tr class="pgrp"><td colspan="${K.cols.length + 6}">${K.label}</td></tr><tr><th></th><th>slot</th><th>size</th><th>component</th>${K.cols.map(c => `<th class="p">${c[1]}</th>`).join('')}<th class="p">power</th><th class="p">price</th></tr>` + rows.map(c => {
+      const cls = pick(c), it = catItem(cls), st = catItem(c.stock), chg = cls !== c.stock;
+      let sel;
+      if (c.editable) {
+        const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (c.min || 0) && +k.split(':')[1] <= (c.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
+        sel = `<select onchange="setPick('${c.port_id}',this.value===('${c.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === c.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(c.stock_name || '—')}</option>`}</select>`;
+      } else sel = `<span class="dim">${esc(c.stock_name || c.stock || '—')} <small>(fixed)</small></span>`;
+      const open = CEXP.has(c.port_id);
+      return `<tr class="${chg ? 'chg' : ''}"><td class="tg"><button class="xb" title="${open ? 'hide' : 'show'} full stats" onclick="cToggle('${c.port_id}')">${open ? '▾' : '▸'}</button></td><td>${esc(tidy(c.label))}</td><td>S${c.min === c.max ? c.max : c.min + '–' + c.max}</td><td class="sel">${sel}<div class="cb">${cbadge(it)}</div></td>${K.cols.map(col => { const v = it && it.s ? it.s[col[0]] : null; const sv = st && st.s ? st.s[col[0]] : null; return `<td class="p">${v == null ? '—' : col[2](v)}${chg && v != null && sv != null && col === K.cols[0] && Math.abs(v - sv) > 0.005 ? ' ' + delta(v, sv) : ''}</td>`; }).join('')}<td class="p">${it && it.power ? num(it.power) : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>` + (open ? `<tr class="cx"><td></td><td colspan="${K.cols.length + 5}">${cdetail(it, chg ? st : null)}</td></tr>` : '');
+    }).join('') + '</table>';
+  }
+  const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
+  el.innerHTML = head +
+    `<div class="shmeta"><span>Stock data from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) — may differ from your current build. Planning only; nothing here changes the game.</span></div>` +
+    (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
+    (observed.length ? `<div class="observed">Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') +
+    tot + `<div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>` +
+    ctot + `<table class="shtab plan"><tr><th>hardpoint</th><th>size</th><th>weapon</th><th class="p">dps</th><th class="p">sust.</th><th class="p">alpha</th><th class="p">range</th><th class="p">price</th></tr>${body}</table>` + ctab +
+    `<div class="ctl" style="margin-top:10px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}` +
+    `<div class="empty" style="margin-top:8px">DPS figures are the wiki's per-weapon numbers summed; they ignore heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki).</div>`;
+}
+async function saveLoadout() {
+  const name = (PLNAME || '').trim(); if (!name) { ctxToast('name the loadout first'); return; }
+  const picks = {}; PL.spots.concat(PL.components || []).forEach(sp => { if (sp.editable || sp.type === undefined) picks[sp.port_id] = pick(sp); });
+  const r = await post('/api/loadouts/save', {ship: SEL, name, picks: Object.fromEntries(Object.entries(picks).filter(([k, v]) => v))});
+  ctxToast(r.error || 'saved'); LOADED_FOR = ''; loadPlanner();
+}
+function loadLoadout(id) { const l = LOS.find(x => x.id === id); if (!l) return; PICKS = {}; PL.spots.concat(PL.components || []).forEach(sp => { if (l.picks[sp.port_id] && l.picks[sp.port_id] !== sp.stock) PICKS[sp.port_id] = l.picks[sp.port_id]; }); PLNAME = l.name; renderPlanner(); }
+
+// ================= settings =================
+let SET = null, SETUP_SHOWN = false;
+async function setPoll() {
+  try { SET = await (await fetch('/api/settings')).json(); } catch (e) { return; }
+  const mem = SET.has_passphrase ? 'a passphrase is set' : 'no passphrase yet';
+  const conn = ST.connected ? '<span class="good">● connected to the game</span>' : `<span class="warnc">● ${esc(ST.note || 'not connected')}</span>`;
+  $('set-game-stat').innerHTML = `${conn}<br><small>${mem}${SET.persisted ? ' · saved on this computer' : ''}</small>`;
+  $('set-pass').placeholder = SET.has_passphrase ? '•••••••• saved — type to replace' : "paste the game's passphrase";
+  $('set-uex').placeholder = SET.has_uex_token ? '•••••••• saved — type to replace' : "paste the app's Bearer token";
+  const us = {no_token: 'no token set', ok: 'working — shop data cached', fetching: 'fetching shop data…', paused: 'paused: ' + (SET.uex_error || 'backing off'), disabled: 'disabled (--no-uex)'}[SET.uex_state] || SET.uex_state;
+  if (!$('set-uex-stat').dataset.msg) $('set-uex-stat').innerHTML = `<small>${SET.has_uex_token ? 'token set' : 'no token'} · ${esc(us)}</small>`;
+  if (document.activeElement !== $('set-addr') && $('set-addr').dataset.touched !== '1') $('set-addr').value = SET.addr;
+  if (!$('set-remember').dataset.touched) $('set-remember').checked = SET.persisted;
+  $('set-store-help').textContent = SET.storage === 'dpapi' ? 'Saved credentials are encrypted with your Windows login: other users or computers cannot read them.' : 'Saved credentials are stored in a file readable only by your user account, not encrypted.';
+  $('set-pass-clear').style.display = SET.has_passphrase ? '' : 'none'; $('set-uex-clear').style.display = SET.has_uex_token ? '' : 'none';
+  if (ST.needs_setup && !SETUP_SHOWN) { SETUP_SHOWN = true; if (!SET.has_passphrase) selectTab('settings'); }
+}
+$('set-addr').addEventListener('input', () => { $('set-addr').dataset.touched = '1'; });
+$('set-remember').addEventListener('change', () => { $('set-remember').dataset.touched = '1'; });
+function setMsg(id, text, ok) { const e = $(id); e.dataset.msg = '1'; e.innerHTML = `<span class="${ok ? 'good' : 'badc'}">${esc(text)}</span>`; setTimeout(() => { delete e.dataset.msg; setPoll(); }, 6000); }
+async function setSave(which) {
+  const body = {remember: $('set-remember').checked};
+  if (which === 'game') { body.addr = $('set-addr').value.trim(); if ($('set-pass').value) body.passphrase = $('set-pass').value; }
+  else { if (!$('set-uex').value) { setMsg('set-uex-stat', 'paste a token first', false); return; } body.uex_token = $('set-uex').value; }
+  const r = await post('/api/settings', body);
+  const id = which === 'game' ? 'set-game-stat' : 'set-uex-stat';
+  if (r.error) { setMsg(id, r.error, false); return; }
+  if (which === 'game') { $('set-pass').value = ''; delete $('set-addr').dataset.touched; } else $('set-uex').value = '';
+  setMsg(id, r.message, true); setPoll();
+}
+async function setClear(what) { await post('/api/settings', {clear: [what], remember: $('set-remember').checked}); setMsg(what === 'passphrase' ? 'set-game-stat' : 'set-uex-stat', 'removed', true); setPoll(); }
+async function setForget() { await post('/api/settings', {remember: false}); $('set-remember').checked = false; $('set-remember').dataset.touched = '1'; ctxToast('saved credentials removed'); setPoll(); }
+async function setTestUex() {
+  setMsg('set-uex-stat', 'testing…', true);
+  const r = await post('/api/settings/test-uex', {token: $('set-uex').value || ''});
+  setMsg('set-uex-stat', r.message, r.ok);
+}
+
+setPoll(); setInterval(setPoll, 3000);
+pollShops(); setInterval(pollShops, 10000);
+pollHangar(); setInterval(pollHangar, 5000);
+pollState(); pollEvents();
+</script>

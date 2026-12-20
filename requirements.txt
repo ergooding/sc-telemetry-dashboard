@@ -1,0 +1,4 @@
+grpcio>=1.86
+protobuf>=7.35.1
+# only needed to regenerate gen/ from the SDK's .proto files:
+# grpcio-tools>=1.86

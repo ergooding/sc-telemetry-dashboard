@@ -1,0 +1,11 @@
+# local runtime state — never commit (may contain credentials, personal telemetry, third-party API caches)
+.venv/
+__pycache__/
+*.pyc
+config/
+data/
+cache/
+run_out.txt
+run_err.txt
+# generated from the SDK's .proto files by gen_proto.ps1 (kept out so CIG-licensed material is not redistributed here)
+gen/

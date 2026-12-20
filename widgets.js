@@ -1,0 +1,363 @@
+/* Sci-fi ship-status widgets: SVG gauges, compass tape, shield schematic and a status-icon set.
+ * Pure functions returning HTML/SVG strings. `c` is a context object supplied by the dashboard:
+ *   { g(path), has(prefix), SP (stock specs or null), en(v), num(v,d), esc(s), dur(s), dist(m) }
+ */
+const HUD = (() => {
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const polar = (cx, cy, r, deg) => { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+  const arcD = (cx, cy, r, a0, a1) => {
+    const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1);
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  const tone = (v, warn = .3, crit = .15, invert = false) =>
+    v == null ? 'off' : invert ? (v >= crit ? 'bad' : v >= warn ? 'warn' : 'cy') : (v <= crit ? 'bad' : v <= warn ? 'warn' : 'cy');
+  const compact = n => n == null ? '—' : Math.abs(n) < 1e3 ? Math.round(n).toString() : Math.abs(n) < 1e6 ? (n / 1e3).toFixed(1) + 'k' : Math.abs(n) < 1e9 ? (n / 1e6).toFixed(2) + 'M' : (n / 1e9).toFixed(2) + 'B';
+  const stripEnum = (v, pre) => (typeof v === 'string' ? v.replace(pre, '') : '');
+
+  // ------------------------------------------------------------------ gauges
+  /** 240° segmented arc gauge. v in 0..1 (or null = no data). */
+  function arc({v, label, text, sub, size = 150, segs = 36, warn = .3, crit = .15, invert = false, markers = [], force}) {
+    const cx = 80, cy = 84, r = 62, start = -120, sweep = 240, gap = 1;
+    const t = force || tone(v, warn, crit, invert);
+    let s = `<svg class="arc" viewBox="0 0 160 150" width="${size}" height="${size * 150 / 160}">`;
+    for (let i = 0; i <= 10; i++) { const a = start + i * sweep / 10, [x0, y0] = polar(cx, cy, r + 8, a), [x1, y1] = polar(cx, cy, r + (i % 5 ? 11 : 14), a); s += `<path class="tick" d="M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}"/>`; }
+    for (let i = 0; i < segs; i++) {
+      const a0 = start + i * sweep / segs + gap / 2, a1 = start + (i + 1) * sweep / segs - gap / 2;
+      const lit = v != null && (i + .5) / segs <= v;
+      s += `<path class="seg${lit ? ' on ' + t : ''}" d="${arcD(cx, cy, r, a0, a1)}"/>`;
+    }
+    for (const m of markers) {
+      const a = start + clamp(m.at) * sweep, [x0, y0] = polar(cx, cy, r + 6, a), [x1, y1] = polar(cx, cy, r - 8, a);
+      s += `<path class="mark" d="M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}"/>`;
+    }
+    s += `<text class="big ${v == null ? 'off' : t}" x="80" y="88">${text ?? '—'}</text>`;
+    if (sub) s += `<text class="sub" x="80" y="104">${sub}</text>`;
+    if (label) s += `<text class="lbl" x="80" y="140">${label}</text>`;
+    return s + '</svg>';
+  }
+
+  /** Horizontal segmented bar. */
+  function bar({v, segs = 24, w = 220, h = 12, warn = .3, crit = .15, invert = false, force, peak}) {
+    const t = force || tone(v, warn, crit, invert), sw = w / segs;
+    let s = `<svg class="sbar" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none">`;
+    for (let i = 0; i < segs; i++) s += `<rect class="bseg${v != null && (i + .5) / segs <= v ? ' on ' + t : ''}" x="${(i * sw + .6).toFixed(1)}" y="0" width="${(sw - 1.2).toFixed(1)}" height="${h}"/>`;
+    if (peak != null) s += `<rect class="bpeak" x="${(clamp(peak) * w - 1).toFixed(1)}" y="-1" width="2" height="${h + 2}"/>`;
+    return s + '</svg>';
+  }
+
+  /** Scrolling heading tape. */
+  function compass(h) {
+    const W = 340, H = 50, cx = W / 2, span = 100;
+    let s = `<svg class="tape" viewBox="0 0 ${W} ${H}" width="100%">`;
+    if (h != null) {
+      const first = Math.floor((h - span / 2) / 5) * 5;
+      for (let d = first; d <= h + span / 2; d += 5) {
+        const x = cx + (d - h) * (W / span), dd = ((d % 360) + 360) % 360, major = dd % 15 === 0;
+        s += `<path class="tick" d="M${x.toFixed(1)} ${major ? 14 : 20}V28"/>`;
+        if (dd % 30 === 0) s += `<text class="${dd % 90 === 0 ? 'card-pt' : 'tnum'}" x="${x.toFixed(1)}" y="42">${{0: 'N', 90: 'E', 180: 'S', 270: 'W'}[dd] || dd}</text>`;
+      }
+    }
+    s += `<path class="caret" d="M${cx - 6} 2h12l-6 9z"/><text class="hdg" x="${cx}" y="${H - 1}" style="display:none"></text></svg>`;
+    return s;
+  }
+
+  // ------------------------------------------------------------------ shield / ship schematic
+  const HULL = 'M100 24 L117 68 L151 94 L180 140 L152 134 L128 124 L118 152 L100 160 L82 152 L72 124 L48 134 L20 140 L49 94 L83 68 Z';
+  function shieldShip({faces, hull, size = 240, powered = true}) {
+    const cx = 110, cy = 108, r = 88;
+    let s = `<svg class="ship" viewBox="0 0 220 236" width="${size}" height="${size * 236 / 220}">`;
+    const n = faces.length;
+    const sectors = n === 4 ? [[-45, 45, 'FRONT'], [135, 225, 'BACK'], [225, 315, 'LEFT'], [45, 135, 'RIGHT']]
+      : n === 2 ? [[-90, 90, 'FRONT'], [90, 270, 'BACK']] : n === 1 ? [[-180, 180, 'SHIELD']] : [];
+    sectors.forEach(([a0, a1, nm], i) => {
+      const f = faces[i], t = tone(f, .5, .25), segs = n === 1 ? 24 : 7;
+      for (let k = 0; k < segs; k++) {
+        const b0 = a0 + (a1 - a0) * k / segs + .8, b1 = a0 + (a1 - a0) * (k + 1) / segs - .8;
+        s += `<path class="seg wide${f != null && (k + .5) / segs <= f ? ' on ' + t : ''}${powered ? '' : ' dead'}" d="${arcD(cx, cy, r, b0, b1)}"/>`;
+      }
+      const m = (a0 + a1) / 2, [lx, ly] = polar(cx, cy, r + 15, n === 1 ? 180 : m);
+      s += `<text class="fpct ${t}" x="${lx.toFixed(0)}" y="${(ly + 3).toFixed(0)}">${f == null ? '' : Math.round(f * 100)}</text>`;
+    });
+    if (!n) s += `<circle class="noshield" cx="${cx}" cy="${cy}" r="${r}"/>`;
+    const ht = tone(hull, .6, .3);
+    s += `<g transform="translate(10 8)"><path class="hullshape ${ht}" d="${HULL}"/><path class="hullline" d="M100 40V150M82 100H118"/>` +
+      `<circle class="eng ${powered ? 'on' : ''}" cx="86" cy="158" r="3"/><circle class="eng ${powered ? 'on' : ''}" cx="114" cy="158" r="3"/></g>`;
+    s += `<text class="lbl" x="110" y="228">HULL ${hull == null ? '—' : (hull * 100).toFixed(1) + '%'}</text></svg>`;
+    return s;
+  }
+
+  // ------------------------------------------------------------------ icons (48x48, stroke = currentColor)
+  const slash = '<path class="slash" d="M8 40L40 8"/>';
+  const ICON = {
+    gear: ({t = 1, anim}) => `<g class="${anim ? 'pulse' : ''}"><path d="M6 12h36l-5 9H11z"/>` +
+      [15, 33].map(x => `<path d="M${x} 21V${21 + 17 * t}"/>${t > .25 ? `<circle cx="${x}" cy="${21 + 17 * t + 3.5}" r="3.5"/>` : ''}`).join('') +
+      (t > .9 ? '<path d="M3 45h42" stroke-dasharray="3 3" opacity=".5"/>' : '') + '</g>',
+    vtol: ({a = 0, anim}) => `<path d="M20 22h8v14h-8z"/><path d="M4 29h16M28 29h16" opacity=".5"/>` +
+      [14, 34].map(x => `<g class="${anim ? 'tilt' : ''}" style="transform-origin:${x}px 29px;transform:rotate(${a}deg)"><rect x="${x - 8}" y="25" width="16" height="8" rx="2.5"/></g>`).join('') +
+      (a >= 80 ? [14, 34].map(x => `<path class="flame" d="M${x - 3} 40l3 6 3-6"/>`).join('') : ''),
+    landed: ({on}) => on
+      ? '<path d="M10 24h28l-4 9H14z"/><path d="M3 39h42"/><path d="M17 33v6M31 33v6"/>'
+      : '<path d="M10 10h28l-4 9H14z"/><path d="M3 43h42" stroke-dasharray="2 4" opacity=".6"/><path d="M24 25v10M19 30l5-5 5 5" opacity=".8"/>',
+    door: ({open, locked}) => (open
+      ? '<path d="M10 6h22v34H10z" opacity=".55"/><path d="M32 6l8 4v26l-8 4z"/>'
+      : '<path d="M10 6h24v34H10z"/><rect x="13" y="9" width="18" height="28" fill="currentColor" fill-opacity=".18" stroke="none"/><circle cx="28" cy="24" r="1.6" fill="currentColor"/>') +
+      `<g transform="translate(30 30)"><rect x="2" y="7" width="12" height="9" rx="1.5" fill="#05090e"/><path d="${locked ? 'M5 7V4.5a3 3 0 0 1 6 0V7' : 'M5 7V4.5a3 3 0 0 1 6 0'}" ${locked ? '' : 'transform="rotate(-25 11 7)"'}/></g>`,
+    lights: ({on}) => `<path d="M16 30a10 10 0 1 1 16 0c-3 3-3 5-3 7H19c0-2 0-4-3-7z" ${on ? 'fill="currentColor" fill-opacity=".25"' : ''}/><path d="M19 41h10M21 45h6"/>` +
+      (on ? '<path d="M24 2v4M7 10l3 3M41 10l-3 3M3 22h4M41 22h4"/>' : ''),
+    nav: () => '<circle cx="24" cy="24" r="16"/><path d="M24 8v6M24 34v6M8 24h6M34 24h6"/><path d="M24 14l5 12-5-3-5 3z" fill="currentColor" fill-opacity=".35"/>',
+    scm: () => '<circle cx="24" cy="24" r="11"/><path d="M24 4v10M24 34v10M4 24h10M34 24h10"/><circle cx="24" cy="24" r="2" fill="currentColor"/>',
+    stealth: () => '<path d="M5 24q19-17 38 0q-19 17-38 0z"/><circle cx="24" cy="24" r="5" fill="currentColor" fill-opacity=".3"/>',
+    qd: ({s}) => {
+      let o = '<circle cx="24" cy="24" r="4" fill="currentColor"/>';
+      if (s === 'ALIGNING') o += '<circle class="spin" cx="24" cy="24" r="12" stroke-dasharray="5 4"/><circle cx="24" cy="24" r="19" opacity=".4"/>';
+      else if (s === 'TRAVELING') o += '<circle cx="24" cy="24" r="12" opacity=".5"/><path class="flow" d="M3 14h14M31 34h14M5 24h8M35 24h8M8 33h10M30 15h10"/>';
+      else if (s === 'COOLDOWN') o += '<circle cx="24" cy="24" r="13"/><path d="M24 14v10l6 4"/>';
+      else o += '<circle cx="24" cy="24" r="12"/><circle cx="24" cy="24" r="19" opacity=".4"/>';
+      return o + (s === 'OFF' ? slash : '');
+    },
+    heart: () => '<path d="M24 41C10 31 6 23 6 16a9 9 0 0 1 18-2 9 9 0 0 1 18 2c0 7-4 15-18 25z" fill="currentColor" fill-opacity=".15"/><path d="M10 24h9l3-6 4 11 3-5h9" opacity=".9"/>',
+    lungs: () => '<path d="M24 8v20M24 20c-4-3-6-3-9 0-4 5-6 12-5 17 4 1 9-1 14-6zM24 20c4-3 6-3 9 0 4 5 6 12 5 17-4 1-9-1-14-6z"/>',
+    thermo: () => '<path d="M20 28V10a4 4 0 0 1 8 0v18a8 8 0 1 1-8 0z"/><circle cx="24" cy="35" r="3" fill="currentColor"/><path d="M24 14v17"/>',
+    food: () => '<path d="M14 6v14a4 4 0 0 0 4 4v18M22 6v14a4 4 0 0 1-4 4M18 6v10M34 6c-5 4-5 12-1 18v18"/>',
+    drop: () => '<path d="M24 5C16 16 11 22 11 29a13 13 0 0 0 26 0c0-7-5-13-13-24z" fill="currentColor" fill-opacity=".15"/><path d="M18 31a6 6 0 0 0 6 6" opacity=".8"/>',
+    atmo: () => '<circle cx="24" cy="24" r="16"/><path d="M8 24h32M24 8c-8 9-8 23 0 32M24 8c8 9 8 23 0 32" opacity=".6"/>',
+    grav: () => '<circle cx="24" cy="24" r="4" fill="currentColor"/><path d="M24 5v10M24 33v10M5 24h10M33 24h10M11 11l7 7M30 30l7 7M37 11l-7 7M18 30l-7 7" opacity=".7"/>',
+    rad: () => '<circle cx="24" cy="24" r="3" fill="currentColor"/><path d="M24 21l-7-12a16 16 0 0 1 14 0zM27 24l7 12A16 16 0 0 1 20 36zM21 24L14 36A16 16 0 0 1 10 14z" fill="currentColor" fill-opacity=".25"/>',
+    // power groups
+    powerplants: () => '<path d="M24 5l15 9v18l-15 9-15-9V14z"/><path d="M26 13l-7 12h6l-2 9 8-13h-6z" fill="currentColor" fill-opacity=".3"/>',
+    engines: () => '<path d="M8 15h15l9-7v32l-9-7H8z"/><path d="M37 17h8M37 24h10M37 31h8"/>',
+    weapons: () => '<circle cx="24" cy="24" r="11"/><path d="M24 3v9M24 36v9M3 24h9M36 24h9"/><circle cx="24" cy="24" r="2.5" fill="currentColor"/>',
+    coolers: () => '<path d="M24 5v38M7.5 14.5l33 19M7.5 33.5l33-19"/><path d="M19 8l5 4 5-4M19 40l5-4 5 4"/>',
+    life_support: () => '<circle cx="24" cy="24" r="17"/><path d="M24 14v20M14 24h20"/>',
+    gravity_generators: () => '<path d="M24 5v24M15 21l9 10 9-10"/><path d="M9 37h30M14 43h20"/>',
+    sensors: () => '<circle cx="24" cy="26" r="16"/><circle cx="24" cy="26" r="8" opacity=".5"/><path d="M24 26L37 13"/><circle cx="33" cy="30" r="1.6" fill="currentColor"/>',
+    shield_generators: () => '<path d="M24 5l15 5v13c0 9-6 15-15 20C15 38 9 32 9 23V10z"/><path d="M26 14l-7 11h6l-2 8 8-12h-6z" fill="currentColor" fill-opacity=".3"/>',
+    shield_emitters: () => '<path d="M24 5l15 5v13c0 9-6 15-15 20C15 38 9 32 9 23V10z"/><path d="M16 20q8-6 16 0M16 27q8-6 16 0" opacity=".85"/>',
+  };
+  const svg = (name, args = {}, off = false) => `<svg class="ico" viewBox="0 0 48 48">${ICON[name](args)}${off ? slash : ''}</svg>`;
+  const tile = (t, icon, label, sub) => `<div class="tile ${t}">${icon}<b>${label}</b><small>${sub || ''}</small></div>`;
+
+  // ------------------------------------------------------------------ composed panels
+  const none = m => `<div class="empty">${m}</div>`;
+  const I = 'vehicle.state.flight.instruments.', V = 'vehicle.state.';
+
+  function statusTiles(c) {
+    const { g, en } = c, t = [];
+    const dep = (v, ok) => /DEPLOYING|RETRACTING/.test(v || '') ? ['warn', true, .5] : (/DEPLOYED/.test(v || '') ? [ok, false, 1] : ['cy', false, 0]);
+    const gear = g(V + 'flight.state.gear');
+    if (gear != null) { const [tn, anim, tt] = dep(gear, 'ok'); t.push(tile(tn, svg('gear', {t: tt, anim}), 'GEAR', en(gear))); }
+    const vt = g(V + 'flight.state.vtol');
+    if (vt != null) { const [tn, anim, tt] = dep(vt, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'VTOL', en(vt))); }
+    const tr = g(V + 'flight.state.transformation');
+    if (tr != null) { const [tn, anim, tt] = dep(tr, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'TRANSFORM', en(tr))); }
+    const landed = g(V + 'flight.state.is_landed');
+    if (landed != null) t.push(tile(landed ? 'ok' : 'cy', svg('landed', {on: landed}), landed ? 'LANDED' : 'AIRBORNE', landed ? 'on surface' : 'in flight'));
+    const os = g(V + 'doors.open_state');
+    if (os != null) {
+      const open = /OPENED/.test(os), locked = /LOCKED/.test(g(V + 'doors.lock_state') || '') && !/UNLOCKED/.test(g(V + 'doors.lock_state') || '');
+      t.push(tile(open ? 'warn' : 'cy', svg('door', {open, locked}), 'DOORS', `${open ? 'OPEN' : 'CLOSED'} · ${locked ? 'LOCKED' : 'UNLOCKED'}`));
+    }
+    const li = g(V + 'lights_enabled');
+    if (li != null) t.push(tile(li ? 'warn' : 'off', svg('lights', {on: li}), 'LIGHTS', li ? 'ON' : 'OFF'));
+    const mm = g(V + 'master_mode.mode');
+    if (mm != null) {
+      const k = /NAV/.test(mm) ? 'nav' : /STEALTH/.test(mm) ? 'stealth' : 'scm', sp = g(V + 'master_mode.spooled') === false;
+      t.push(tile(sp ? 'warn' : 'cy', `<svg class="ico ${sp ? 'pulse' : ''}" viewBox="0 0 48 48">${ICON[k]()}</svg>`, 'MODE', stripEnum(mm, 'VEHICLE_MASTER_MODE_') + (sp ? ' · spooling' : '')));
+    }
+    const q = g(V + 'quantum_travel.state');
+    if (q != null) {
+      const s = stripEnum(q, 'QUANTUM_TRAVEL_STATE_');
+      t.push(tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s));
+    }
+    return `<div class="tiles">${t.join('')}</div>`;
+  }
+
+  function ship(c) {
+    const { g, SP, num, esc } = c;
+    if (!c.has('vehicle.')) return none('Not controlling a vehicle');
+    const st = SP && SP.state === 'ok' ? SP.stats : null;
+    const sp = g(I + 'speed') || 0, kmh = sp * 3.6, scale = (st && st.speed_max) || 1300;
+    const qt = /TRAVELING/.test(g(V + 'quantum_travel.state') || '');
+    const markers = st && st.speed_scm ? [{at: st.speed_scm / scale}] : [];
+    const speed = arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 210, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
+    const alt = g(I + 'altitude'), rad = g(I + 'radar_altitude'), vsi = g(I + 'vertical_speed_indicator');
+    const h2 = g(I + 'hydrogen_fuel'), qf = g(I + 'quantum_fuel');
+    const boost = g(I + 'boost.reserves'), gm = g(I + 'g_meter.current'), gp = g(I + 'g_meter.max');
+    const faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
+    const pwr = g(V + 'power.shield_generators') !== false;
+    const ro = (l, v, u) => `<div class="ro"><span>${l}</span><b>${v}</b><i>${u || ''}</i></div>`;
+    return `<div class="hud">
+      <div class="hcol">
+        <div class="hudname"><b>${esc(g(V + 'name', '?'))}</b><span>${esc(g(V + 'manufacturer', ''))}</span></div>
+        <div class="center">${speed}</div>
+        ${st && st.speed_scm ? `<div class="subline">SCM ${num(st.speed_scm)} m/s · MAX ${num(st.speed_max)} m/s <span>(stock)</span></div>` : ''}
+        ${compass(g(I + 'heading'))}
+        <div class="hdgnum">${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0')}°</div>
+        <div class="ros">${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
+      </div>
+      <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 250, powered: pwr})}
+        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}</div></div>
+      <div class="hcol">
+        <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 150, segs: 30})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 150, segs: 30}) : arc({v: null, label: 'QT FUEL', size: 150, segs: 30, text: 'N/A'})}</div>
+        <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
+        ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined})}
+        <div class="barrow"><span>G-FORCE</span><span>${num(gm, 1)} <small>peak ${num(gp, 1)}</small></span></div>
+        ${bar({v: gm == null ? null : clamp(gm / 12), invert: true, warn: .5, crit: .8, peak: gp == null ? null : clamp(gp / 12)})}
+      </div></div>${statusTiles(c)}`;
+  }
+
+  function power(c) {
+    const { g } = c;
+    if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none('No data');
+    const P = V + 'power.', names = [['powerplants', 'POWERPLANT'], ['engines', 'ENGINES'], ['weapons', 'WEAPONS'], ['coolers', 'COOLERS'], ['life_support', 'LIFE SUPPORT'], ['gravity_generators', 'GRAVITY'], ['sensors', 'SENSORS'], ['shield_generators', 'SHIELD GEN'], ['shield_emitters', 'SHIELD EMIT']];
+    const tiles = names.map(([k, l]) => { const on = g(P + k); return on == null ? '' : tile(on ? 'cy' : 'bad', svg(k, {}, !on), l, on ? 'ONLINE' : 'OFFLINE'); }).join('');
+    const A = V + 'annunciators.', an = [['pwr', 'PWR'], ['wpn', 'WPN'], ['thr', 'THR'], ['shld', 'SHLD'], ['cool', 'COOL'], ['qdrv', 'QDRV'], ['radr', 'RADR'], ['prox', 'PROX'], ['hit', 'HIT'], ['misl', 'MISL']];
+    const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); return `<div class="lamp ${s}" title="${s}"><i></i>${l}</div>`; }).join('');
+    return `<div class="tiles small">${tiles}</div><div class="lamps">${lamps}</div><div class="empty" style="margin-top:8px">Pip allocation is not exposed by the API — only on/off per group.</div>`;
+  }
+
+  function shields(c) {
+    const { g } = c;
+    if (!c.has('vehicle.')) return none('No data');
+    const faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
+    const lvl = g(V + 'shields.level');
+    const hp = c.SP && c.SP.state === 'ok' ? c.SP.stats.shield_hp : null;
+    return `<div class="center">${shieldShip({faces, hull: g(V + 'health'), size: 270, powered: g(V + 'power.shield_generators') !== false})}</div>` +
+      (lvl == null ? none('No shield controller') : `<div class="subline">LEVEL ${Math.round(lvl * 100)}%${hp ? ` · ≈ ${c.num(lvl * hp)} / ${c.num(hp)} HP <span>(stock max)</span>` : ''}</div>`);
+  }
+
+  function quantum(c) {
+    const { g, en, dur, dist, esc } = c, Q = V + 'quantum_travel.';
+    const st = g(Q + 'state');
+    if (st == null) return none('No quantum drive data');
+    const s = stripEnum(st, 'QUANTUM_TRAVEL_STATE_'), dest = g(Q + 'destination.display_name'), eta = g(Q + 'eta_seconds'), rem = g(Q + 'remaining_distance_m');
+    return `<div class="qrow">${tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s)}
+      ${arc({v: g(Q + 'spool_ratio'), text: Math.round((g(Q + 'spool_ratio') || 0) * 100), sub: '%', label: 'SPOOL', size: 130, segs: 28, force: 'cy'})}
+      ${arc({v: g(Q + 'calibration_ratio'), text: Math.round((g(Q + 'calibration_ratio') || 0) * 100), sub: '%', label: 'CALIBRATION', size: 130, segs: 28, force: 'cy'})}</div>
+      <div class="qinfo">${dest ? `<div><span>DESTINATION</span><b>${esc(dest)}</b></div>` : ''}${eta != null ? `<div><span>ETA</span><b>${dur(eta)}</b></div>` : ''}${rem != null ? `<div><span>REMAINING</span><b>${dist(rem)}</b></div>` : ''}</div>`;
+  }
+
+  function vitals(c) {
+    const { g, num } = c, Vt = 'actor.vitals.';
+    if (!c.has(Vt)) return none('No data');
+    const ring = (k, l) => { const cu = g(Vt + k + '.current'), mx = g(Vt + k + '.max'); if (cu == null) return ''; const f = mx ? cu / mx : 0; return arc({v: f, text: Math.round(f * 100), sub: '%', label: l, size: 108, segs: 24, warn: .4, crit: .2}); };
+    const E = 'actor.environment.', row = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+    return `<div class="rings">${ring('health', 'HEALTH')}${ring('oxygen', 'OXYGEN')}${ring('hunger', 'HUNGER')}${ring('thirst', 'THIRST')}</div>
+      <div class="qinfo">${row('BODY TEMP', num(g(Vt + 'body_temperature.current'), 1) + ' °C')}${row('HEART RATE', num(g(Vt + 'heart_rate')) + ' bpm')}${row('GRAVITY', num(g(Vt + 'gravity'), 2) + ' G')}${row('PRESSURE', num(g(Vt + 'pressure'), 2) + ' atm')}
+      ${g(E + 'external_temperature') != null ? row('EXTERNAL', num(g(E + 'external_temperature'), 1) + ' °C') : ''}${g(E + 'ambient_radiation_rate') != null ? row('RADIATION', num(g(E + 'ambient_radiation_rate'), 3)) : ''}
+      ${g(E + 'breathable_atmosphere') != null ? row('BREATHABLE', g(E + 'breathable_atmosphere') ? '<span class="good">YES</span>' : '<span class="badc">NO</span>') : ''}</div>`;
+  }
+
+  /** Local situation: rotating compass rose + location hierarchy + route strip. */
+  function locale(c) {
+    const { g, esc, dur, dist } = c, L = 'actor.state.location.';
+    const h = g(I + 'heading');
+    const hier = []; for (let i = 0; g(L + `hierarchy[${i}].display_name`) != null; i++) hier.push(g(L + `hierarchy[${i}].display_name`));
+    const jur = g(L + 'jurisdiction.display_name'), arm = g(L + 'armistice_zone');
+    // compass rose: ring rotates so current heading is at the top
+    const cx = 100, cy = 100, r = 74, rot = h == null ? 0 : -h;
+    let rose = `<g transform="rotate(${rot.toFixed(1)} ${cx} ${cy})">`;
+    for (let d = 0; d < 360; d += 5) {
+      const [x0, y0] = polar(cx, cy, r, d), [x1, y1] = polar(cx, cy, r + (d % 30 === 0 ? 10 : d % 10 === 0 ? 6 : 3), d);
+      rose += `<path class="tick" d="M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}"/>`;
+    }
+    for (const [d, t] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) {
+      const [x, y] = polar(cx, cy, r - 12, d);
+      rose += `<text class="card-pt" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" transform="rotate(${-rot} ${x.toFixed(1)} ${y.toFixed(1)})">${t}</text>`;
+    }
+    rose += '</g>';
+    const svg = `<svg class="rose" viewBox="0 0 200 200" width="200" height="200">
+      <circle class="noshield" cx="${cx}" cy="${cy}" r="${r - 26}"/>${rose}
+      <path class="caret" d="M100 8l7 14h-14z"/>
+      <path class="hullshape ok" d="M100 82l10 24-10-5-10 5z" style="stroke-width:1.5"/>
+      <text class="hdg" x="100" y="136">${h == null ? '—' : String(Math.round(h) % 360).padStart(3, '0') + '°'}</text>
+      <text class="lbl" x="100" y="150" style="font-size:8px">HEADING</text></svg>`;
+    const rings = hier.length ? `<div class="nest">${hier.map((n, i) => `<div style="margin-left:${i * 14}px" class="${i === hier.length - 1 ? 'here' : ''}"><i></i>${esc(n)}</div>`).join('')}</div>` : '<div class="empty">Location unknown</div>';
+    const Q = V + 'quantum_travel.', qs = stripEnum(g(Q + 'state') || '', 'QUANTUM_TRAVEL_STATE_'), dest = g(Q + 'destination.display_name');
+    const route = dest && /ALIGNING|TRAVELING|COOLDOWN/.test(qs)
+      ? `<div class="route"><span>${esc(hier.length ? hier[hier.length - 1] : 'HERE')}</span><i class="${qs === 'TRAVELING' ? 'flow' : ''}"></i><b>${esc(dest)}</b>
+         <small>${qs}${g(Q + 'eta_seconds') != null ? ' · ETA ' + dur(g(Q + 'eta_seconds')) : ''}${g(Q + 'remaining_distance_m') != null ? ' · ' + dist(g(Q + 'remaining_distance_m')) + ' left' : ''}</small></div>` : '';
+    const badges = `<div class="badges">${jur ? `<span class="bdg cy">${esc(jur)}</span>` : ''}${arm ? '<span class="bdg ok">ARMISTICE</span>' : arm === false ? '<span class="bdg warn">NO ARMISTICE</span>' : ''}</div>`;
+    const A = 'actor.state.', row = (k, v) => v ? `<div><span>${k}</span><b>${v}</b></div>` : '';
+    const extra = `<div class="qinfo">${row('LOCOMOTION', esc(c.en(g(A + 'locomotion')).toLowerCase()))}${row('ROLE', g(A + 'seat_name') ? esc(c.en(g(A + 'crew_role')).toLowerCase()) : '')}${row('OPERATOR MODE', g(A + 'operator_mode') ? esc(c.en(g(A + 'operator_mode')).toLowerCase()) : '')}${row('SEAT', esc(g(A + 'seat_name') || ''))}</div>`;
+    return `<div class="locale${h == null ? ' nohdg' : ''}">${h == null ? '' : `<div class="center">${svg}<div class="subline">heading reference unverified</div></div>`}
+      <div>${rings}${badges}${extra}${route}</div></div>`;
+  }
+
+
+  /** On-foot operator panel: suit readout, vitals dials, ECG, environment hazard tiles. */
+  function onfoot(c) {
+    const { g, num, esc } = c, Vt = 'actor.vitals.', E = 'actor.environment.';
+    if (!c.has(Vt)) return none('No player character data');
+    const f = k => { const cu = g(Vt + k + '.current'), mx = g(Vt + k + '.max'); return cu == null || !mx ? null : clamp(cu / mx); };
+    const hp = f('health'), ox = f('oxygen'), hu = f('hunger'), th = f('thirst');
+    const dial = (v, label, name) => arc({v, text: v == null ? '—' : Math.round(v * 100), sub: '%', label, size: 150, segs: 28, warn: .4, crit: .2});
+    const bpm = g(Vt + 'heart_rate'), dur = bpm ? (60 / bpm).toFixed(2) : 1;
+    const ecg = `<svg class="ecg" viewBox="0 0 200 40" width="100%" height="40" preserveAspectRatio="none"><path class="ecgline" style="animation-duration:${dur}s" d="M0 22h30l5-3 5 3h10l4 4 5-20 5 30 4-14h12l6-4 6 4h25l5-3 5 3h30l5-3 5 3h14"/></svg>`;
+    const grav = g(Vt + 'gravity'), pres = g(Vt + 'pressure'), tmp = g(E + 'external_temperature'), rad = g(E + 'ambient_radiation_rate'), br = g(E + 'breathable_atmosphere');
+    const tiles = [
+      br != null && tile(br ? 'ok' : 'bad', svg('atmo'), 'ATMOSPHERE', br ? 'BREATHABLE' : 'NOT BREATHABLE'),
+      pres != null && tile(pres < .3 ? 'bad' : pres > 3 ? 'warn' : 'cy', svg('atmo'), 'PRESSURE', num(pres, 2) + ' atm'),
+      tmp != null && tile(tmp < -20 || tmp > 50 ? 'bad' : tmp < 0 || tmp > 38 ? 'warn' : 'cy', svg('thermo'), 'EXTERNAL', num(tmp, 1) + ' °C'),
+      grav != null && tile(grav < .1 ? 'warn' : 'cy', svg('grav'), 'GRAVITY', grav < .1 ? 'ZERO-G' : num(grav, 2) + ' G'),
+      rad != null && tile(rad > 0 ? 'warn' : 'cy', svg('rad'), 'RADIATION', rad > 0 ? num(rad, 3) : 'NONE'),
+      g(Vt + 'body_temperature.current') != null && tile('cy', svg('thermo'), 'BODY', num(g(Vt + 'body_temperature.current'), 1) + ' °C'),
+    ].filter(Boolean).join('');
+    const cs = g('actor.state.crime_stat') || 0;
+    return `<div class="foot">
+      <div class="fl"><div class="hudname"><b>${esc(g('actor.state.player_name') || 'Operator')}</b><span>${esc(en(g('actor.state.locomotion')).toLowerCase())}</span></div>
+        <div class="rings">${dial(hp, 'HEALTH')}${dial(ox, 'OXYGEN')}</div>
+        <div class="barrow"><span>HEART RATE</span><span>${bpm == null ? '—' : Math.round(bpm) + ' bpm'}</span></div>${ecg}</div>
+      <div class="fr">
+        <div class="barrow"><span>HUNGER</span><span>${hu == null ? '—' : Math.round(hu * 100) + '%'}</span></div>${bar({v: hu, warn: .4, crit: .2})}
+        <div class="barrow"><span>THIRST</span><span>${th == null ? '—' : Math.round(th * 100) + '%'}</span></div>${bar({v: th, warn: .4, crit: .2})}
+        <div class="ros" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">
+          <div class="ro"><span>UEC</span><b>${num(g('actor.state.uec_balance'))}</b></div>
+          <div class="ro"><span>CRIMESTAT</span><b class="${cs ? 'badc' : 'good'}">${cs}</b></div>
+          <div class="ro"><span>INTOX</span><b>${g(Vt + 'intoxication_level') ?? '—'}</b></div></div>
+      </div></div>
+      <div class="tiles">${tiles}</div>`;
+  }
+
+    // ------------------------------------------------------------------ component card
+  const CSTATS = {
+    Shield: [['Shield HP', 'hp', v => compact(v)], ['Regen /s', 'regen', v => compact(v)], ['Down delay', 'delay', v => v.toFixed(1) + ' s', 1], ['Dmg delay', 'dmg_delay', v => v.toFixed(1) + ' s', 1]],
+    PowerPlant: [['Power output', 'segs', v => v + ' seg']],
+    Cooler: [['Cooling', 'segs', v => v + ' seg']],
+    QuantumDrive: [['Speed', 'speed', v => v.toFixed(1) + ' Mm/s'], ['Spool-up', 'spool', v => v.toFixed(1) + ' s', 1], ['Cooldown', 'cooldown', v => v.toFixed(1) + ' s', 1], ['Fuel use', 'fuel_gm', v => (v * 1000).toFixed(3) + '/Tm', 1]],
+    Radar: [['IR', 'ir', v => v.toFixed(2)], ['EM', 'em', v => v.toFixed(2)], ['Cross-sec.', 'cs', v => v.toFixed(2)], ['Cooldown', 'cooldown', v => v.toFixed(1) + ' s', 1]]
+  };
+  const KICON = {
+    Shield: '<path d="M12 2 4 5v6c0 5 3.4 8.6 8 11 4.6-2.4 8-6 8-11V5z"/>', PowerPlant: '<path d="M13 2 5 13h6l-1 9 9-12h-6z"/>',
+    Cooler: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/>', QuantumDrive: '<circle cx="12" cy="12" r="3"/><path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9M12 7a5 5 0 0 1 5 5"/>',
+    Radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 7"/>'
+  };
+  function gradePips(g) {
+    const n = {A: 4, B: 3, C: 2, D: 1}[g] || 0;
+    return `<span class="gpips" title="Grade ${esc2(g || '?')}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}<b>${esc2(g || '?')}</b></span>`;
+  }
+  const esc2 = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  /** Component readout: header, grade pips, one segmented bar per stat scaled against same-size peers (white tick = the stock part). */
+  function component(it, peers = [], stock = null) {
+    if (!it) return '';
+    const kind = it.kind, defs = CSTATS[kind] || [];
+    const range = k => { const vs = peers.map(p => p.s && p.s[k]).filter(v => v != null); return vs.length ? [Math.min(...vs), Math.max(...vs)] : null; };
+    const norm = (v, k, inv) => { const r = range(k); if (v == null || !r) return null; if (r[1] === r[0]) return 1; const n = (v - r[0]) / (r[1] - r[0]); return inv ? 1 - n : n; };
+    const cells = defs.map(([label, k, fmt, inv]) => {
+      const v = it.s && it.s[k]; if (v == null) return '';
+      const n = norm(v, k, inv), sv = stock && stock.s ? norm(stock.s[k], k, inv) : null;
+      return `<div class="cst"><small>${label}</small><b>${fmt(v)}</b>${bar({v: n, segs: 16, h: 8, warn: .5, crit: .2, peak: sv})}</div>`;
+    }).join('');
+    const extra = [['Power draw', it.power != null ? it.power + ' seg' : null, it.power, 'power', 1], ['Mass', it.mass != null ? Math.round(it.mass) + ' kg' : null, it.mass, 'mass', 1]]
+      .filter(r => r[1]).map(([l, t, v, k, inv]) => { const vs = peers.map(p => p[k]).filter(x => x != null), lo = Math.min(...vs), hi = Math.max(...vs); const n = hi === lo ? 1 : 1 - (v - lo) / (hi - lo); return `<div class="cst"><small>${l}</small><b>${t}</b>${bar({v: n, segs: 16, h: 8, warn: .5, crit: .2})}</div>`; }).join('');
+    const sig = [it.em != null && it.em ? ['EM signature', compact(it.em)] : null, it.ir ? ['IR signature', compact(it.ir)] : null, it.maker ? ['Maker', esc2(it.maker)] : null,
+      it.price ? ['Lowest price', compact(it.price) + ' aUEC'] : null, it.sold_at && it.sold_at.length ? ['Sold at', esc2(it.sold_at.join(', '))] : null].filter(Boolean);
+    return `<div class="ccard"><div class="chead"><svg viewBox="0 0 24 24" width="30" height="30" class="cico">${KICON[kind] || ''}</svg>
+      <div><b>${esc2(it.name)}</b><small>S${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2'))}</small></div>
+      <span class="cls c-${esc2((it.class || 'x').toLowerCase())}">${esc2(it.class || '?')}</span>${gradePips(it.grade)}</div>
+      <div class="cgrid">${cells}${extra}</div>
+      <div class="cmeta">${sig.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>
+      ${peers.length > 1 ? `<div class="cnote">bars compare against ${peers.length} size-${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())}s${stock ? '; white tick = stock part' : ''}</div>` : ''}</div>`;
+  }
+  return {component, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};
+})();
