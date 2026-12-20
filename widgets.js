@@ -364,7 +364,65 @@ const HUD = (() => {
       <div class="tiles">${tiles}</div>`;
   }
 
-    // ------------------------------------------------------------------ component card
+  
+  // ------------------------------------------------------------------ shared icon library (48x48, stroked)
+  const ICONS = {
+    shield: '<path d="M24 5 8 11v12c0 10 7 17 16 21 9-4 16-11 16-21V11z"/>',
+    bolt: '<path d="M27 4 10 27h12l-3 17 19-25H26z"/>',
+    snow: '<path d="M24 4v40M7 14l34 20M7 34 41 14M18 8l6 5 6-5M18 40l6-5 6 5"/>',
+    qd: '<circle cx="24" cy="24" r="6"/><path d="M24 6a18 18 0 0 1 18 18M24 42A18 18 0 0 1 6 24M24 14a10 10 0 0 1 10 10"/>',
+    radar: '<circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="9"/><path d="M24 24 38 12"/>',
+    cannon: '<path d="M4 20h26v8H4zM30 22h12v4H30M42 18v12M8 20v-4h10v4M8 28v4h10v-4"/>',
+    repeater: '<path d="M4 15h24v4H4zM4 22h24v4H4zM4 29h24v4H4zM28 17h10M28 24h14M28 31h10"/>',
+    gatling: '<circle cx="18" cy="24" r="12"/><circle cx="18" cy="24" r="2"/><circle cx="18" cy="15" r="2"/><circle cx="26" cy="20" r="2"/><circle cx="26" cy="28" r="2"/><circle cx="18" cy="33" r="2"/><circle cx="10" cy="28" r="2"/><circle cx="10" cy="20" r="2"/><path d="M30 22h14v4H30"/>',
+    scatter: '<path d="M4 20h18v8H4zM22 24 44 10M22 24h22M22 24l22 14"/>',
+    missile: '<path d="M6 24h26l8-5v10l-8-5M12 18l-4-6M12 30l-4 6M32 24h-8"/>',
+    decoy: '<circle cx="24" cy="24" r="5"/><path d="M24 6v8M24 34v8M6 24h8M34 24h8M11 11l6 6M31 31l6 6M37 11l-6 6M17 31l-6 6"/>',
+    noise: '<path d="M4 24h6l3-10 5 20 5-28 5 24 4-12h12"/>',
+    torso: '<path d="M16 6 6 12l4 8 6-3v25h16V17l6 3 4-8-10-6c-1 4-4 6-8 6s-7-2-8-6z"/>',
+    helmet: '<path d="M8 30a16 16 0 0 1 32 0v8H8zM8 32h32M17 32v-8h14v8"/>',
+    arms: '<path d="M12 42V24l-4-8 5-2 3 7V8h4v14V6h4v16V8h4v16l4-6 3 2-5 16v10z"/>',
+    legs: '<path d="M13 5h22l2 38H27l-3-22-3 22H11z"/>',
+    pack: '<path d="M14 15a10 10 0 0 1 20 0v27H14zM14 27h20M20 35h8"/>',
+    pistol: '<path d="M4 15h31v8H21l-2 11h-8l2-11H4zM35 17h9"/>',
+    scope: '<path d="M4 24h40M10 17h9v14h-9zM29 17h9v14h-9z"/>',
+    ammo: '<path d="M15 6h18v36H15zM15 14h18M15 22h18"/>',
+    food: '<path d="M10 24h28l-3 15H13zM8 24h32M15 24c0-9 18-9 18 0"/>',
+    drink: '<path d="M13 7h22l-3 35H16zM15 20h18"/>',
+    medic: '<path d="M19 6h10v13h13v10H29v13H19V29H6V19h13z"/>',
+    box: '<path d="M5 14l19-8 19 8v22l-19 8-19-8zM5 14l19 8 19-8M24 22v22"/>',
+    wrench: '<path d="M31 6a10 10 0 0 0-9 14L6 36l6 6 16-16a10 10 0 0 0 14-9l-7 6-6-2-2-6z"/>',
+    bulb: '<path d="M24 5a12 12 0 0 0-6 22v7h12v-7a12 12 0 0 0-6-22zM19 40h10M21 44h6"/>',
+    person: '<circle cx="24" cy="14" r="7"/><path d="M10 43c0-10 6-15 14-15s14 5 14 15z"/>',
+    smile: '<circle cx="24" cy="24" r="18"/><path d="M16 29c2 5 14 5 16 0M17 18v2M31 18v2"/>',
+    vr: '<path d="M5 16h38v16H31l-3-5h-8l-3 5H5z"/>',
+    seat: '<path d="M14 5h12l2 23h12v8H14zM14 36v8M36 36v8"/>',
+    dock: '<circle cx="24" cy="10" r="4"/><path d="M24 14v29M12 28c0 8 6 12 12 12s12-4 12-12M16 22h16"/>',
+    ship: '<path d="M24 4l8 20 10 8v6l-12-4-6 10-6-10-12 4v-6l10-8z"/>',
+    pick: '<path d="M9 14c9-9 21-9 30 0M24 10v35"/>',
+    plane: '<path d="M43 5 5 20l15 6 6 15z"/>',
+    comms: '<path d="M5 9h38v23H20l-10 8v-8H5z"/>',
+    crosshair: '<circle cx="24" cy="24" r="14"/><path d="M24 4v12M24 32v12M4 24h12M32 24h12"/>',
+    magnify: '<circle cx="20" cy="20" r="12"/><path d="M29 29l14 14"/>',
+    salvage: '<path d="M7 37l13-13 6 6-13 13zM22 20l8-8 8 8-8 8z"/>',
+    gear: '<circle cx="24" cy="24" r="6"/><path d="M24 4v7M24 37v7M4 24h7M37 24h7M10 10l5 5M33 33l5 5M38 10l-5 5M15 33l-5 5"/>',
+    rack: '<path d="M6 12h36v24H6zM6 24h36M16 12v24M26 12v24M36 12v24"/>',
+    info: '<circle cx="24" cy="24" r="18"/><path d="M24 22v13M24 14v2"/>',
+    key: '<circle cx="15" cy="24" r="9"/><path d="M24 24h19M36 24v8M42 24v6"/>',
+    lock: '<path d="M10 22h28v20H10zM16 22v-6a8 8 0 0 1 16 0v6"/>',
+    link: '<path d="M20 28a8 8 0 0 0 11 0l8-8a8 8 0 0 0-11-11l-3 3M28 20a8 8 0 0 0-11 0l-8 8a8 8 0 0 0 11 11l3-3"/>',
+    list: '<path d="M16 12h26M16 24h26M16 36h26M6 12h4M6 24h4M6 36h4"/>',
+    flag: '<path d="M10 44V6M10 8h26l-5 8 5 8H10"/>',
+    clock: '<circle cx="24" cy="24" r="18"/><path d="M24 12v13l8 5"/>',
+    star: '<path d="M24 5l6 13 14 2-10 10 3 14-13-7-13 7 3-14L4 20l14-2z"/>',
+    pin: '<path d="M24 44S10 30 10 20a14 14 0 0 1 28 0c0 10-14 24-14 24z"/><circle cx="24" cy="20" r="5"/>',
+    cash: '<path d="M5 12h38v24H5z"/><circle cx="24" cy="24" r="6"/><path d="M11 18v0M37 30v0"/>',
+    heart: '<path d="M24 41S6 30 6 17a9 9 0 0 1 18-2 9 9 0 0 1 18 2c0 13-18 24-18 24z"/>',
+    lungs: '<path d="M22 6v16c0 8-4 16-10 16-4 0-6-3-6-8 0-8 6-20 12-24zM26 6v16c0 8 4 16 10 16 4 0 6-3 6-8 0-8-6-20-12-24z"/>'
+  };
+  const icon = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 48 48">${ICONS[n] || ICONS.box}</svg>`;
+
+  // ------------------------------------------------------------------ component card
   const CSTATS = {
     Shield: [['Shield HP', 'hp', v => compact(v)], ['Regen /s', 'regen', v => compact(v)], ['Down delay', 'delay', v => v.toFixed(1) + ' s', 1], ['Dmg delay', 'dmg_delay', v => v.toFixed(1) + ' s', 1]],
     PowerPlant: [['Power output', 'segs', v => v + ' seg']],
@@ -404,5 +462,5 @@ const HUD = (() => {
       <div class="cmeta">${sig.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>
       ${peers.length > 1 ? `<div class="cnote">bars compare against ${peers.length} size-${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())}s${stock ? '; white tick = stock part' : ''}</div>` : ''}</div>`;
   }
-  return {component, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};
+  return {icon, ICONS, component, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};
 })();

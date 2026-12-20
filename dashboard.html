@@ -360,12 +360,10 @@ function render() {
     const ends = g(C + 'details.ends_at_unix_ms'), now = g('header.game_time_unix_ms');
     card('c-contract', 'Tracked contract',
       g(C + 'details.title') == null ? none('Waiting for contract details…') :
-      `<div style="font-size:15px;font-weight:600;margin-bottom:2px">${esc(g(C + 'details.title'))}</div>
-       <div style="color:var(--dim);margin-bottom:8px">${esc(g(C + 'details.giver_name') || '')}</div>
-       ${g(C + 'details.current_objective.text') ? `<div style="margin-bottom:8px">▸ ${esc(g(C + 'details.current_objective.text'))}</div>` : ''}
-       <div class="row"><span>Objectives</span><span>${g(C + 'details.objectives_completed')} / ${g(C + 'details.objectives_total')}</span></div>
-       ${bar((g(C + 'details.objectives_total') || 0) ? g(C + 'details.objectives_completed') / g(C + 'details.objectives_total') : 0, 'ok')}
-       ${ends != null && now != null ? `<div class="row"><span>Time left</span><span class="${(ends - now) < 300000 ? 'badc' : ''}">${dur((ends - now) / 1000)}</span></div>` : ''}`);
+      `<div class="mhead">${HUD.icon('flag')}<div><div class="ctitle">${esc(g(C + 'details.title'))}</div><div class="cgiver">${esc(g(C + 'details.giver_name') || '')}</div></div></div>
+       ${g(C + 'details.current_objective.text') ? `<div class="cobj">▸ ${esc(g(C + 'details.current_objective.text'))}</div>` : ''}
+       <div class="tiles small pstats">${pst('list', 'objectives', `${g(C + 'details.objectives_completed') || 0} / ${g(C + 'details.objectives_total') || 0}`)}${ends != null && now != null ? `<div class="tile ${(ends - now) < 300000 ? 'bad' : 'cy'} pt">${HUD.icon('clock')}<b>${dur((ends - now) / 1000)}</b><small>time left</small></div>` : ''}</div>
+       ${HUD.bar({v: (g(C + 'details.objectives_total') || 0) ? (g(C + 'details.objectives_completed') || 0) / g(C + 'details.objectives_total') : 0, segs: 24, h: 6, force: 'ok'})}`);
   }
 
   renderFields();
@@ -500,13 +498,20 @@ function availability(a) {
   return [true, ''];
 }
 
+const CATICON = {lights_controller: 'bulb', player: 'person', player_choice: 'list', player_emotes: 'smile', player_input_optical_tracking: 'vr', seat_general: 'seat', spaceship_docking: 'dock', spaceship_general: 'ship', spaceship_mining: 'pick', spaceship_movement: 'plane', spaceship_power: 'bolt', spaceship_quantum: 'qd', spaceship_radar: 'radar', spaceship_salvage: 'salvage', spaceship_scanning: 'magnify', spaceship_target_hailing: 'comms', spaceship_weapons: 'crosshair'};
+let SELCAT = null;
 function buildControls(list) {
   ACTIONS = list;
   const by = {}; for (const a of list) (by[a.category] ||= []).push(a);
-  $('groups').innerHTML = '';
+  $('groups').innerHTML = '<div class="tiles cattiles"></div><div class="catpanels"></div>';
+  const tiles = $('groups').querySelector('.cattiles'), panels = $('groups').querySelector('.catpanels');
   for (const cat of Object.keys(by).sort()) {
-    const d = document.createElement('details'); d.className = 'grp'; d.dataset.cat = cat;
-    d.innerHTML = `<summary>${CAT[cat] || cat}<small></small></summary><div class="btns"></div>`;
+    const t = document.createElement('button'); t.className = 'tile ctile'; t.dataset.cat = cat;
+    t.innerHTML = `${HUD.icon(CATICON[cat] || 'gear')}<b>${esc(CAT[cat] || cat)}</b><small></small>`;
+    t.onclick = () => { SELCAT = SELCAT === cat ? '' : cat; updateControls(); };
+    tiles.appendChild(t);
+    const d = document.createElement('div'); d.className = 'grp'; d.dataset.cat = cat;
+    d.innerHTML = `<h3>${HUD.icon(CATICON[cat] || 'gear')}${esc(CAT[cat] || cat)}<small></small></h3><div class="btns"></div>`;
     const box = d.querySelector('.btns');
     for (const a of by[cat]) {
       const b = document.createElement('button'); b.className = 'act' + (a.holdable ? ' hold' : '') + (DANGER.has(a.name) ? ' danger' : '');
@@ -519,28 +524,34 @@ function buildControls(list) {
       } else b.addEventListener('click', () => fire(a, 0));
       box.appendChild(b);
     }
-    $('groups').appendChild(d);
+    panels.appendChild(d);
   }
 }
 function updateControls() {
   const q = $('aq').value.toLowerCase(), hu = $('hu').checked, armed = ARMED && CONTROL;
   document.body.classList.toggle('locked', !armed);
-  $('arm').textContent = !CONTROL ? 'Controls disabled (--read-only)' : ARMED ? 'ARMED — click to disarm' : 'Arm controls';
+  $('arm').innerHTML = `<i class="lamp-dot"></i>${!CONTROL ? 'Controls disabled (--read-only)' : ARMED ? 'Armed · click to disarm' : 'Disarmed · click to arm'}`;
   $('arm').className = 'arm' + (ARMED ? ' on' : ''); $('arm').disabled = !CONTROL;
-  $('ctrlnote').textContent = armed ? 'Each click sends exactly one action to the game (holdable ⏱ buttons: press and hold). Nothing is ever sent automatically.' : 'Disarmed: buttons are inert. Arm to enable them (auto-disarms after 15 min of no use).';
-  for (const d of document.querySelectorAll('.grp')) {
-    let avail = 0, shown = 0;
+  $('ctrlnote').textContent = armed ? 'Each click sends exactly one action to the game (⏱ = press and hold). Nothing is ever sent automatically.' : 'Disarmed: buttons are inert. Arm to enable them (auto-disarms after 15 min of no use).';
+  const groups = [...document.querySelectorAll('.grp')];
+  if (SELCAT === null) { const first = groups.find(d => ACTIONS.some(a => a.category === d.dataset.cat && availability(a)[0])); SELCAT = first ? first.dataset.cat : ''; }
+  for (const d of groups) {
+    let avail = 0, shown = 0, total = 0;
     for (const a of ACTIONS.filter(x => x.category === d.dataset.cat)) {
       const [ok, why] = availability(a), st = actState(a.name);
       const match = !q || (a.name + ' ' + label(a.name)).toLowerCase().includes(q);
       a.el.disabled = !(ok && armed);
       a.el.title = ok ? (armed ? a.name : 'arm controls first') : why;
-      a.el.classList.toggle('on', st && st.v === true && st.kind !== 'toggle' || (st && st.v === true && st.kind === 'toggle'));
+      a.el.classList.toggle('on', !!(st && st.v === true));
       a.el.style.display = match && !(hu && !ok) ? '' : 'none';
-      if (ok) avail++; if (match && !(hu && !ok)) shown++;
+      total++; if (ok) avail++; if (match && !(hu && !ok)) shown++;
     }
-    d.style.display = shown ? '' : 'none';
-    d.querySelector('small').textContent = `${avail} available`;
+    const tile = document.querySelector(`.ctile[data-cat="${d.dataset.cat}"]`);
+    d.style.display = (q ? shown > 0 : SELCAT === d.dataset.cat) ? '' : 'none';
+    d.querySelector('small').textContent = ` ${avail} of ${total} available`;
+    tile.style.display = q ? (shown ? '' : 'none') : (hu && !avail ? 'none' : '');
+    tile.className = 'tile ctile ' + (avail ? 'cy' : 'off') + (SELCAT === d.dataset.cat && !q ? ' sel' : '');
+    tile.querySelector('small').textContent = avail ? `${avail} available` : 'unavailable';
   }
 }
 let lastFire = 0;
@@ -668,9 +679,12 @@ function applyOrder() {
 function ui() { updateContext(); updateTabs(); applyOrder(); }
 
 // ================= station shops (UEX community prices, cached locally by the collector) =================
-let SH = null, SHKEY = '', SHPLACE = '', SHQ = '', SHOPEN = new Set(), SHSYS = '', SHBODY = '', HERE = '';
-function shGo(p) { if (!p) return; SHPLACE = p; SHKEY = ''; pollShops(); }
-function shHere() { SHPLACE = ''; SHSYS = ''; SHBODY = ''; SHKEY = ''; pollShops(); }
+let SH = null, SHKEY = '', SHPLACE = new URLSearchParams(location.search).get('place') || '', SHQ = '', SHOPEN = new Set(), SHSYS = '', SHBODY = '', HERE = '', SHSHOP = '', SHCAT = '';
+const shPickShop = id => { SHSHOP = SHSHOP === id ? '' : id; SHCAT = ''; renderShops(); };
+const shPickCat = k => { SHCAT = SHCAT === k ? '' : k; renderShops(); };
+const shIcon = k => /power plant/i.test(k) ? 'bolt' : /cooler/i.test(k) ? 'snow' : /quantum/i.test(k) ? 'qd' : /shield/i.test(k) ? 'shield' : /radar/i.test(k) ? 'radar' : /helmet/i.test(k) ? 'helmet' : /arms/i.test(k) ? 'arms' : /legs/i.test(k) ? 'legs' : /backpack/i.test(k) ? 'pack' : /armor|core|torso|undersuit/i.test(k) ? 'torso' : /pistol/i.test(k) ? 'pistol' : /attach|scope|optic|barrel|sight/i.test(k) ? 'scope' : /ammo|magazine/i.test(k) ? 'ammo' : /drink|bottle|beverage/i.test(k) ? 'drink' : /food|meal|snack/i.test(k) ? 'food' : /med|health|pen\b/i.test(k) ? 'medic' : /missile/i.test(k) ? 'missile' : /gun|weapon|rifle|smg|sniper|shotgun|lmg|launcher/i.test(k) ? 'cannon' : /cloth|jacket|shirt|pants|hat|glove|boot|shoe|outfit/i.test(k) ? 'person' : /tool|multi/i.test(k) ? 'wrench' : /paint|light/i.test(k) ? 'bulb' : 'box';
+function shGo(p) { if (!p) return; SHPLACE = p; SHSHOP = ''; SHCAT = ''; SHKEY = ''; pollShops(); }
+function shHere() { SHSHOP = ''; SHCAT = ''; SHPLACE = ''; SHSYS = ''; SHBODY = ''; SHKEY = ''; pollShops(); }
 const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 async function pollShops() {
   try { const r = await fetch('/api/shops' + (SHPLACE ? '?place=' + encodeURIComponent(SHPLACE) : '')); const t = await r.text(); if (t !== SHKEY) { SHKEY = t; SH = JSON.parse(t); renderShops(); } } catch (e) {}
@@ -718,31 +732,37 @@ function renderShops() {
   if (!d.place) { el.innerHTML = head() + meta + `<div class="empty">No shop terminals matched where you are. Pick a place:</div>${picker}`; return; }
   const q = (hold ?? SHQ).toLowerCase(); SHQ = q;
   const fmt = v => v ? num(v) : '—';
-  const shops = d.shops.map(s => {
-    const items = s.items.filter(i => !q || (i.name + ' ' + i.cat).toLowerCase().includes(q));
-    if (!items.length) return '';
-    const hasSell = items.some(i => i.sell);
+  const rowsFor = (its, kind, hasSell) => its.map(i => {
+    if (!kind) return `<tr><td>${esc(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
+    const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
+    const info = it ? `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}` : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
+    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
+  }).join('');
+  const shopTable = (its, k, hasSell) => `<table class="shtab"><tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>${rowsFor(its, shKind(k), hasSell)}</table>`;
+  const prices = its => { const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0)); return isFinite(lo) && hi ? (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''; };
+  const data = d.shops.map(sh => {
+    const items = sh.items.filter(i => !q || (i.name + ' ' + i.cat).toLowerCase().includes(q));
+    if (!items.length) return null;
     const groups = new Map();
     for (const i of items) { const k = i.section && i.section !== i.cat ? i.section + ' · ' + (i.cat || 'Other') : (i.cat || 'Other'); (groups.get(k) || groups.set(k, []).get(k)).push(i); }
-    const head_ = `<tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>`;
-    const cats = [...groups].map(([k, its]) => {
-      const key = `c|${s.id}|${k}`;
-      const kind = shKind(k);
-      const rows = its.map(i => {
-        if (!kind) return `<tr><td>${esc(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
-        const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
-        const info = it ? `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}` : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
-        return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
-      }).join('');
-      const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0));
-      return `<details class="catd" data-key="${esc(key)}" ${SHOPEN.has(key) || q ? 'open' : ''}><summary>${esc(k)} <small>${its.length}${isFinite(lo) && hi ? ' · ' + (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''}</small></summary><table class="shtab">${head_}${rows}</table></details>`;
-    }).join('');
-    const key = 's|' + s.id;
-    return `<details data-key="${key}" ${SHOPEN.has(key) || q ? 'open' : ''}><summary>${esc(s.name)} <small>${items.length} items · ${groups.size} type${groups.size === 1 ? '' : 's'}</small></summary>${groups.size > 1 ? `<div class="catbtns"><button onclick="shopToggleAll(this,true)">expand all</button><button onclick="shopToggleAll(this,false)">collapse all</button></div>` : ''}${cats}</details>`;
-  }).join('');
-  el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + meta + picker + `<div class="ctl"><input type="text" id="shq" placeholder="filter items, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>` + (shops || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.'));
+    const top = [...groups].sort((a, b) => b[1].length - a[1].length)[0][0];
+    return {sh, items, groups, hasSell: items.some(i => i.sell), top};
+  }).filter(Boolean);
+  let list = '';
+  if (q) {
+    list = data.map(x => `<h3 class="pgh">${HUD.icon(shIcon(x.top))}${esc(x.sh.name)}<small>${x.items.length} match${x.items.length === 1 ? '' : 'es'}</small></h3>` + [...x.groups].map(([k, its]) => `<div class="catlbl">${esc(k)}</div>${shopTable(its, k, x.hasSell)}`).join('')).join('');
+  } else if (data.length) {
+    let sel = data.find(x => String(x.sh.id) === String(SHSHOP)) || (data.length === 1 ? data[0] : null);
+    list = `<div class="tiles shoptiles">${data.map(x => `<button class="tile stile2 cy${sel && String(sel.sh.id) === String(x.sh.id) ? ' sel' : ''}" onclick="shPickShop('${x.sh.id}')">${HUD.icon(shIcon(x.top))}<b>${esc(x.sh.name)}</b><small>${x.items.length} items</small></button>`).join('')}</div>`;
+    if (sel) {
+      let ck = SHCAT && sel.groups.has(SHCAT) ? SHCAT : (sel.groups.size === 1 ? [...sel.groups.keys()][0] : '');
+      list += `<h3 class="pgh">${HUD.icon(shIcon(sel.top))}${esc(sel.sh.name)}</h3><div class="tiles cattiles">${[...sel.groups].map(([k, its]) => `<button class="tile ctile cy${ck === k ? ' sel' : ''}" onclick="shPickCat(${esc(JSON.stringify(k)).replace(/'/g, '&#39;')})">${HUD.icon(shIcon(k))}<b>${esc(k.replace(/^Systems · /, ''))}</b><small>${its.length} · ${prices(its) || '—'}</small></button>`).join('')}</div>`;
+      if (ck) list += `<div class="catlbl">${esc(ck)}</div>${shopTable(sel.groups.get(ck), ck, sel.hasSell)}`;
+      else list += '<div class="empty">Pick a category to see prices.</div>';
+    } else list += '<div class="empty">Pick a shop.</div>';
+  }
+  el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + meta + picker + `<div class="ctl"><input type="text" id="shq" placeholder="search every shop here, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>` + (list || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.'));
   const inp = el.querySelector('#shq'); inp.addEventListener('input', () => { SHQ = inp.value; renderShops(); const n = $('shq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
-  el.querySelectorAll('details').forEach(x => x.addEventListener('toggle', () => { if (SHQ) return; x.open ? SHOPEN.add(x.dataset.key) : SHOPEN.delete(x.dataset.key); }));
 }
 
 // ================= hangar + loadout planner =================
@@ -763,14 +783,17 @@ async function pollHangar() {
 function selectShip(cls) { SEL = cls; store.set('selship', cls); PL = null; PLKEY = ''; PICKS = {}; LOADED_FOR = ''; renderHangar(); renderPlanner(); loadPlanner(); }
 function renderHangar() {
   const el = $('c-hangar');
-  const rows = HG.ships.map(sh => `<div class="shiprow ${sh.class_name === SEL ? 'sel' : ''}" onclick="selectShip('${sh.class_name}')">
-    <button class="star ${sh.mine ? 'on' : ''}" title="${sh.mine ? 'marked as yours' : 'mark as one of your ships'}" onclick="event.stopPropagation();post('/api/hangar/mine',{class:'${sh.class_name}',mine:${!sh.mine}}).then(()=>{HGKEY='';pollHangar()})">${sh.mine ? '★' : '☆'}</button>
-    <div class="sn"><b>${esc(sh.name || sh.class_name)}</b><small>${esc(sh.maker || '')}${sh.class_name === HG.current ? ' · <span class="good">IN USE NOW</span>' : ''}</small></div>
-    <div class="sm">${hdur(sh.seconds)} aboard<small>${sh.visits} visit${sh.visits === 1 ? '' : 's'} · ${agoT(sh.last_seen)}${sh.pilot_seconds ? ' · piloted ' + hdur(sh.pilot_seconds) : ''}</small></div>
-    <button class="x" title="remove from log" onclick="event.stopPropagation();if(confirm('Remove ${esc(sh.name || sh.class_name)} from the log?'))post('/api/hangar/forget',{class:'${sh.class_name}'}).then(()=>{HGKEY='';pollHangar()})">×</button></div>`).join('');
-  const cached = (HG.cached || []).map(c => `<div class="shiprow ${c.class_name === SEL ? 'sel' : ''}" onclick="selectShip('${c.class_name}')"><span></span><div class="sn"><b>${esc(c.name || c.class_name)}</b><small>${esc(c.maker || '')} · wiki data cached, not flown</small></div><span></span><span></span></div>`).join('');
-  el.innerHTML = `<h2>Hangar · ships seen while flying</h2>` + (rows || none('Nothing yet. Get into a ship and it is logged here automatically.')) + cached +
-    `<div class="empty" style="margin-top:8px">Telemetry only reports the vehicle you are in, so this is a log of ships you have been aboard, not a list of what you own. Star the ones that are yours. Stored locally.</div>`;
+  const stile = (sh, flown) => {
+    const cur = sh.class_name === HG.current, nm = sh.name || sh.class_name;
+    const tip = flown ? `${hdur(sh.seconds)} aboard · ${sh.visits} visit${sh.visits === 1 ? '' : 's'} · last ${agoT(sh.last_seen)}${sh.pilot_seconds ? ' · piloted ' + hdur(sh.pilot_seconds) : ''}` : 'wiki data cached, not flown';
+    return `<div class="tile stile ${cur ? 'ok' : flown ? 'cy' : 'off'}${sh.class_name === SEL ? ' sel' : ''}" title="${esc(tip)}" onclick="selectShip('${sh.class_name}')">
+      ${flown ? `<button class="star ${sh.mine ? 'on' : ''}" title="${sh.mine ? 'marked as yours' : 'mark as one of your ships'}" onclick="event.stopPropagation();post('/api/hangar/mine',{class:'${sh.class_name}',mine:${!sh.mine}}).then(()=>{HGKEY='';pollHangar()})">${sh.mine ? '★' : '☆'}</button>
+      <button class="x" title="remove from log" onclick="event.stopPropagation();if(confirm('Remove ${esc(nm)} from the log?'))post('/api/hangar/forget',{class:'${sh.class_name}'}).then(()=>{HGKEY='';pollHangar()})">×</button>` : ''}
+      ${HUD.icon('ship')}<b>${esc(nm)}</b><small>${esc(sh.maker || '')}</small><small class="s2">${cur ? 'IN USE NOW' : flown ? hdur(sh.seconds) + ' aboard' : 'cached'}</small></div>`;
+  };
+  const tiles = HG.ships.map(sh => stile(sh, true)).join('') + (HG.cached || []).map(c => stile(c, false)).join('');
+  el.innerHTML = `<h2>Hangar · ships seen while flying</h2>` + (tiles ? `<div class="tiles shiptiles">${tiles}</div>` : none('Nothing yet. Get into a ship and it is logged here automatically.')) +
+    `<details class="fine"><summary>About this list</summary><div class="empty">Telemetry only reports the vehicle you are in, so this is a log of ships you have been aboard, not a list of what you own. Star the ones that are yours; hover a tile for visit history. Stored locally.</div></details>`;
 }
 async function loadPlanner() {
   if (!SEL) return;
@@ -825,6 +848,36 @@ function totals(useStock) {
   return t;
 }
 const delta = (a, b) => { const d = a - b; return Math.abs(d) < 0.5 ? '' : `<span class="${d > 0 ? 'good' : 'badc'}">${d > 0 ? '+' : ''}${num(d)}</span>`; };
+let PSEL = '';
+const KICON = {Shield: 'shield', PowerPlant: 'bolt', Cooler: 'snow', QuantumDrive: 'qd', Radar: 'radar'};
+function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
+const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
+const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
+const pst = (ic, label, val, d) => `<div class="tile cy pt">${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
+function slotSel(sp, isComp, kind) {
+  const cls = pick(sp);
+  if (!sp.editable) return `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed, cannot be changed)</small></span>`;
+  if (!isComp) {
+    const opts = [].concat(...PL.sizes.filter(z => z >= (sp.min || 0) && z <= (sp.max || 99)).map(z => ((WCAT[z] || {}).items || []))).sort((a, b) => (b.dps || 0) - (a.dps || 0));
+    return `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size}${o.grade ? ' ' + o.grade : ''} · ${num(o.dps)} dps</option>`).join('') || `<option>${esc(sp.stock_name || sp.stock || '—')}</option>`}</select>`;
+  }
+  const K = CKIND[kind];
+  const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (sp.min || 0) && +k.split(':')[1] <= (sp.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
+  return `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(sp.stock_name || '—')}</option>`}</select>`;
+}
+function slotDetail(sp, isComp, kind) {
+  const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock), chg = cls !== sp.stock;
+  const sz = sp.min === sp.max ? sp.max : sp.min + '–' + sp.max;
+  const ic = isComp ? KICON[kind] : weaponInfo(cls).type;
+  let body;
+  if (isComp) body = cdetail(it, chg ? st : null);
+  else {
+    const c = (l, k, u = '') => it && it[k] != null ? `<div class="tile cy pt"><b>${num(it[k])}${u}</b><small>${l}</small>${chg && st ? dl(it[k], st[k] || 0) : ''}</div>` : '';
+    body = `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('range', 'range', ' m')}${c('price', 'price')}</div>`;
+  }
+  return `<div class="pdet"><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
+    <div class="psel">${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button>` : ''}</div>${body}</div>`;
+}
 function renderPlanner() {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
   const sh = HG.ships.find(x => x.class_name === SEL);
@@ -835,49 +888,42 @@ function renderPlanner() {
   const stockT = totals(true), curT = totals(false), cS = compTotals(true), cC = compTotals(false);
   const observed = (sh && sh.weapons_seen) || [];
   const obsDiff = observed.length && PL.spots.length && observed.slice().sort().join() !== PL.spots.map(x => x.stock).filter(Boolean).sort().join();
-  let body = '', lastGroup = null;
-  for (const sp of PL.spots) {
-    if (sp.group !== lastGroup) { lastGroup = sp.group; body += `<tr class="pgrp"><td colspan="8">${esc(tidy(sp.group))}</td></tr>`; }
-    const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock);
-    let sel = '';
-    if (sp.editable) {
-      const opts = [].concat(...PL.sizes.filter(z => z >= (sp.min || 0) && z <= (sp.max || 99)).map(z => ((WCAT[z] || {}).items || []))).sort((a, b) => (b.dps || 0) - (a.dps || 0));
-      sel = `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size}${o.grade ? ' ' + o.grade : ''} · ${num(o.dps)} dps</option>`).join('') || `<option>${esc(sp.stock_name || sp.stock || '—')}</option>`}</select>`;
-    } else sel = `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed)</small></span>`;
-    const changed = cls !== sp.stock;
-    body += `<tr class="${changed ? 'chg' : ''}"><td>${esc(tidy(sp.label))}${sp.mount ? `<small> ${esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2'))}</small>` : ''}</td><td>S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}</td><td class="sel">${sel}</td>
-      <td class="p">${it ? num(it.dps) : '—'}${st && it && changed ? ' ' + delta(it.dps || 0, st.dps || 0) : ''}</td><td class="p">${it ? num(it.sustained) : '—'}</td><td class="p">${it ? num(it.alpha) : '—'}</td><td class="p">${it && it.range ? num(it.range) + ' m' : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>`;
-  }
-  const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
-  const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
-  const tot = `<div class="totals"><div><span>BURST DPS</span><b>${num(curT.dps)}</b> ${delta(curT.dps, stockT.dps)}</div><div><span>SUSTAINED (60 s)</span><b>${num(curT.sus)}</b> ${delta(curT.sus, stockT.sus)}</div><div><span>ALPHA / VOLLEY</span><b>${num(curT.alpha)}</b> ${delta(curT.alpha, stockT.alpha)}</div><div><span>EST. COST OF CHANGES</span><b>${curT.cost + cC.cost ? num(curT.cost + cC.cost) + ' aUEC' : '—'}</b></div></div>`;
-  const chip = (l, v, sv, fmt = num, inv = false) => `<div><span>${l}</span><b>${fmt(v)}</b> ${Math.abs(v - sv) > 0.005 ? `<span class="${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</span>` : ''}</div>`;
+  const cost = curT.cost + cC.cost;
   const hasC = (PL.components || []).length;
-  const ctot = hasC ? `<div class="totals">${cS.hp || cC.hp ? chip('SHIELD HP', cC.hp, cS.hp) + chip('SHIELD REGEN /s', cC.regen, cS.regen) : ''}${chip('POWER SEGMENTS (gen)', cC.gen, cS.gen)}${chip('DRAWN BY SHIELD/COOL/QD/RADAR', cC.draw, cS.draw, num, true)}${chip('COOLING SEGMENTS', cC.cool, cS.cool)}${cS.speed || cC.speed ? chip('QD SPEED Mm/s', cC.speed, cS.speed, f1) : ''}</div>` : '';
-  let ctab = '';
+  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps))}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus))}${pst('cannon', 'alpha', num(curT.alpha), dl(curT.alpha, stockT.alpha))}` +
+    (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp)) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen)) : ''}${pst('bolt', 'power seg.', num(cC.gen), dl(cC.gen, cS.gen))}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true))}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool))}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1)) : ''}` : '') +
+    pst('cash', 'cost of changes', cost ? num(cost) : '—') + '</div>';
+  const section = (title, ic, tiles, detail) => `<h3 class="pgh">${HUD.icon(ic)}${title}</h3><div class="tiles ptiles">${tiles}</div>${detail || ''}`;
+  let out = '';
+  // weapons, one section per gun group so turrets read together
+  const groups = []; for (const sp of PL.spots) { let g = groups.find(x => x.k === sp.group); if (!g) groups.push(g = {k: sp.group, spots: []}); g.spots.push(sp); }
+  let wt = '', wdet = '';
+  for (const sp of PL.spots) {
+    const cls = pick(sp), it = catItem(cls), chg = cls !== sp.stock, info = weaponInfo(cls);
+    wt += pTile(sp.port_id, info.type, it ? it.name : sp.stock_name || info.short, `S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max} · ${it ? num(it.dps) + ' dps' : '—'}`, {chg, locked: !sp.editable, title: tidy(sp.group) + ' · ' + tidy(sp.label)});
+    if (PSEL === sp.port_id) wdet = slotDetail(sp, false);
+  }
+  out += section('Weapons', 'crosshair', wt, wdet);
   for (const kind of Object.keys(CKIND)) {
     const rows = (PL.components || []).filter(c => c.type === kind); if (!rows.length) continue;
-    const K = CKIND[kind];
-    ctab += `<table class="shtab plan"><tr class="pgrp"><td colspan="${K.cols.length + 6}">${K.label}</td></tr><tr><th></th><th>slot</th><th>size</th><th>component</th>${K.cols.map(c => `<th class="p">${c[1]}</th>`).join('')}<th class="p">power</th><th class="p">price</th></tr>` + rows.map(c => {
-      const cls = pick(c), it = catItem(cls), st = catItem(c.stock), chg = cls !== c.stock;
-      let sel;
-      if (c.editable) {
-        const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (c.min || 0) && +k.split(':')[1] <= (c.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
-        sel = `<select onchange="setPick('${c.port_id}',this.value===('${c.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === c.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(c.stock_name || '—')}</option>`}</select>`;
-      } else sel = `<span class="dim">${esc(c.stock_name || c.stock || '—')} <small>(fixed)</small></span>`;
-      const open = CEXP.has(c.port_id);
-      return `<tr class="${chg ? 'chg' : ''}"><td class="tg"><button class="xb" title="${open ? 'hide' : 'show'} full stats" onclick="cToggle('${c.port_id}')">${open ? '▾' : '▸'}</button></td><td>${esc(tidy(c.label))}</td><td>S${c.min === c.max ? c.max : c.min + '–' + c.max}</td><td class="sel">${sel}<div class="cb">${cbadge(it)}</div></td>${K.cols.map(col => { const v = it && it.s ? it.s[col[0]] : null; const sv = st && st.s ? st.s[col[0]] : null; return `<td class="p">${v == null ? '—' : col[2](v)}${chg && v != null && sv != null && col === K.cols[0] && Math.abs(v - sv) > 0.005 ? ' ' + delta(v, sv) : ''}</td>`; }).join('')}<td class="p">${it && it.power ? num(it.power) : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>` + (open ? `<tr class="cx"><td></td><td colspan="${K.cols.length + 5}">${cdetail(it, chg ? st : null)}</td></tr>` : '');
-    }).join('') + '</table>';
+    let ct = '', cdet = '';
+    for (const c of rows) {
+      const cls = pick(c), it = catItem(cls), chg = cls !== c.stock;
+      ct += pTile(c.port_id, KICON[kind], it ? it.name : c.stock_name || '—', it ? `${esc(it.class || '')}${it.grade ? ' · ' + esc(it.grade) : ''}` : 'S' + c.max, {chg, locked: !c.editable, title: tidy(c.label)});
+      if (PSEL === c.port_id) cdet = slotDetail(c, true, kind);
+    }
+    out += section(CKIND[kind].label, KICON[kind], ct, cdet);
   }
+  const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
+  const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} guns <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
   el.innerHTML = head +
-    `<div class="shmeta"><span>Stock data from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) — may differ from your current build. Planning only; nothing here changes the game.</span></div>` +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-    (observed.length ? `<div class="observed">Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') +
-    tot + `<div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>` +
-    ctot + `<table class="shtab plan"><tr><th>hardpoint</th><th>size</th><th>weapon</th><th class="p">dps</th><th class="p">sust.</th><th class="p">alpha</th><th class="p">range</th><th class="p">price</th></tr>${body}</table>` + ctab +
-    `<div class="ctl" style="margin-top:10px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}` +
-    `<div class="empty" style="margin-top:8px">DPS figures are the wiki's per-weapon numbers summed; they ignore heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki).</div>`;
+    (observed.length ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') +
+    summary + out +
+    `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>
+      <div class="ctl" style="margin-top:8px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}</details>` +
+    `<details class="fine"><summary>About these numbers</summary><div class="empty">Click a tile to change that slot. ✎ marks a change from stock. Stock data is from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) and may differ from your build. DPS is the wiki's per-weapon figure summed: it ignores heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki). Planning only; nothing here changes the game.</div></details>`;
 }
 async function saveLoadout() {
   const name = (PLNAME || '').trim(); if (!name) { ctxToast('name the loadout first'); return; }

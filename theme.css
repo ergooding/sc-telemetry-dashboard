@@ -269,3 +269,45 @@ body.privacy .pii{filter:blur(7px)}
 .ctr .ctitle{font-weight:700;font-size:14px;line-height:1.2}.ctr .cgiver{color:var(--dim);font-size:11px;margin-bottom:4px}
 .ctr .cobj{font-size:12px;margin-bottom:4px}.ctr .cmeta2{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:3px}
 @media(max-width:1000px){.tilerow{grid-template-columns:1fr}}
+
+/* controls: category tiles + one open panel */
+.cattiles{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));margin-top:8px}
+button.ctile{font:inherit;cursor:pointer}.ctile:hover{box-shadow:0 0 10px rgba(56,232,255,.25)}.ctile.sel{background:rgba(56,232,255,.12);box-shadow:inset 0 0 0 1px var(--acc)}
+.ctile .ico{width:34px;height:34px}.ctile small{opacity:.75}
+.catpanels .grp{border:1px solid #14586d;background:rgba(5,14,21,.85);padding:8px 12px;margin-top:10px}
+.catpanels .grp h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--acc)}
+.catpanels .grp h3 .ico{width:22px;height:22px}.catpanels .grp h3 small{color:var(--dim);letter-spacing:1px;text-transform:none}
+button.arm{display:inline-flex;align-items:center;gap:8px}.arm .lamp-dot{width:9px;height:9px;border-radius:50%;background:#35606f}.arm.on .lamp-dot{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+
+/* hangar + planner: icon tiles, one open detail panel */
+.shiptiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.stile{cursor:pointer;padding-top:12px}.stile .ico{width:38px;height:38px}.stile:hover,.ptile:hover{box-shadow:0 0 10px rgba(56,232,255,.25)}
+.stile.sel,.ptile.sel{background:rgba(56,232,255,.12);box-shadow:inset 0 0 0 1px var(--acc)}
+.stile small.s2{margin-top:2px;opacity:.6}
+.stile .star,.stile .x{position:absolute;top:2px;background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px;padding:2px 5px}
+.stile .star{left:2px}.stile .star.on{color:var(--warn)}.stile .x{right:2px}.stile .x:hover{color:var(--bad)}
+.stile.sel,.stile.ok{border-color:var(--acc)}
+.ptiles{grid-template-columns:repeat(auto-fill,minmax(122px,1fr));margin-top:6px}
+button.ptile{font:inherit;cursor:pointer}.ptile .ico{width:32px;height:32px}.ptile b{text-transform:none;letter-spacing:.4px;font-size:11px;min-height:2.4em;line-height:1.2}
+.ptile .cnt{position:absolute;top:3px;right:5px;font-style:normal;font-size:11px;color:var(--warn)}
+.ptotals{margin:8px 0 4px}.ptotals .ico{width:26px;height:26px}.pt b{font-size:16px;letter-spacing:.5px;margin-top:3px}
+.pt .dl{display:block;font-style:normal;font-size:10px;letter-spacing:.5px}
+.pgh{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--acc);font-weight:600}.pgh .ico{width:20px;height:20px}
+.pdet{border:1px solid #14586d;background:rgba(5,14,21,.9);padding:8px 12px;margin:8px 0}
+.pdet h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--fg)}.pdet h3 .ico{width:22px;height:22px;color:var(--acc)}
+.pdet h3 small{color:var(--dim);letter-spacing:1px;text-transform:none;flex:1}.pdet h3 .x{background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer}
+.psel{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.psel select{max-width:100%}
+.pstats{margin-top:0;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+details.fine{margin-top:12px;border-top:1px solid #0f3140;padding-top:6px}details.fine summary{cursor:pointer;color:var(--dim);font-size:11px;letter-spacing:1.5px;text-transform:uppercase}
+details.fine[open] summary{color:var(--acc)}.observed .mini{width:14px;height:14px;vertical-align:-2px}
+
+/* shops: shop tiles -> category tiles -> price table */
+.shoptiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+button.stile2{font:inherit;cursor:pointer}.stile2 .ico{width:34px;height:34px}.stile2.sel{background:rgba(56,232,255,.12);box-shadow:inset 0 0 0 1px var(--acc)}
+.pgh small{color:var(--dim);letter-spacing:1px;text-transform:none;font-weight:400}
+.catlbl{margin:10px 0 2px;color:var(--dim);font-size:11px;letter-spacing:1.5px;text-transform:uppercase}
+.cattiles{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
+
+.mhead{display:flex;gap:12px;align-items:center;margin-bottom:8px}.mhead .ico{width:42px;height:42px;color:var(--acc);flex:none}
+.mhead .ctitle{font-size:15px;font-weight:600}.mhead .cgiver{color:var(--dim)}
+.cobj{margin:6px 0 8px}
