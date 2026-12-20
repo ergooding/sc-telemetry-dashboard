@@ -94,6 +94,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 </header>
 <nav id="tabs"></nav>
 <div id="ctxtoast"></div>
+<div id="wtip"></div>
 </div>
 
 <main>
@@ -203,6 +204,51 @@ const card = (id, title, body) => { $(id).innerHTML = `<h2>${title}</h2>${body}`
 const none = t => `<div class="empty">${t}</div>`;
 const pill = (label, on, state) => `<span class="pill ${state ?? (on ? 'on' : 'off')}">${label}</span>`;
 
+// ---- weapon icons / friendly data
+let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
+const MAKERS = {BEHR: 'Behring', KLWE: 'Klaus & Werner', GATS: 'Gallenson Tactical', GLSN: 'Gallenson Tactical', APAR: 'Apocalypse Arms', HRST: 'Hurston Dynamics', KRIG: 'Kruger Intergalactic', MXOX: 'MaxOx', AMRS: 'Amon & Reese', VNCL: 'Vanduul', BANU: 'Banu', ESPR: 'Esperia', TALN: 'Talon', PRAR: 'Preacher Armament', JOKR: 'Joker Engineering', ACOM: 'Aciedo', RSI: 'RSI', CRUS: 'Crusader', DRAK: 'Drake', MISC: 'MISC', ANVL: 'Anvil', ORIG: 'Origin', AEGS: 'Aegis'};
+const camel = x => x.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+function weaponNeed(cls) {
+  const m = /_S(\d+)/.exec(cls); if (!m) return; const z = +m[1];
+  if (WLIB[z] && WLIB[z].state === 'ok') return;
+  if (WASK[z] && Date.now() - WASK[z] < 4000) return; WASK[z] = Date.now();
+  fetch('/api/weapons?size=' + z).then(r => r.json()).then(j => { const was = WLIB[z] && WLIB[z].state; WLIB[z] = j; if (j.state === 'ok' && was !== 'ok') WKEY = ''; }).catch(() => {});
+}
+function weaponInfo(cls) {
+  const parts = cls.split('_'), sz = /_S(\d+)/.exec(cls), size = sz ? +sz[1] : null;
+  const it = size != null && WLIB[size] && WLIB[size].items ? WLIB[size].items.find(i => i.class_name === cls) : null;
+  const typ = parts.slice(1).filter(x => !/^S\d+$/.test(x)).join('');
+  const type = /gatling/i.test(typ) ? 'gatling' : /repeater/i.test(typ) ? 'repeater' : /scatter/i.test(typ) ? 'scatter' : /missile|rack/i.test(typ) ? 'missile' : 'cannon';
+  const maker = it && it.maker || MAKERS[parts[0]] || parts[0];
+  return {it, size, type, maker, short: it ? it.name : camel(parts.slice(1).filter(x => !/^S\d+$/.test(x)).join(' ')) || cls, cls};
+}
+const DMGN = {energy: 'Energy', physical: 'Physical', distortion: 'Distortion', thermal: 'Thermal', biochemical: 'Biochemical', stun: 'Stun'};
+function wtip(cls, info, mem, tone) {
+  const it = info.it, f = (v, d = 0, u = '') => v == null ? null : num(v, d) + u;
+  const rows = it ? [['Maker', esc(it.maker)], ['Size', 'S' + it.size], ['Grade', it.grade], ['Type', esc(it.kind || '')], ['Burst DPS', f(it.dps)], ['Sustained (60 s)', f(it.sustained)], ['Alpha / shot', f(it.alpha, 1)],
+    ['Fire rate', f(it.rpm, 0, ' rpm')], ['Range', f(it.range, 0, ' m')], ['Projectile speed', f(it.speed, 0, ' m/s')], ['Ammo capacity', f(it.ammo)], ['Damage', (it.dmg_types || []).map(x => DMGN[x] || x).join(', ')],
+    ['Lowest price', f(it.price, 0, ' aUEC')], ['Sold at', esc((it.sold_at || []).join(', '))]] : [['Maker', esc(info.maker)], ['Size', info.size != null ? 'S' + info.size : null]];
+  const st = mem.map((m, i) => `<span class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}">#${i + 1} ${!m.on ? 'off' : m.ready ? 'ready' : 'powered, not ready'}${m.inPreset ? '' : ' · not in fire group'}</span>`).join('');
+  return `<h4>${esc(info.short)}</h4><dl>${rows.filter(r => r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="wst">${st}</div>${it ? '' : '<p>Loading wiki stats… (first time per size, then cached)</p>'}<p class="dim">${esc(cls)}</p>`;
+}
+const wIcon = t => `<svg class="ico" viewBox="0 0 48 48">${{
+  cannon: '<path d="M4 20h26v8H4zM30 22h12v4H30M42 18v12M8 20v-4h10v4M8 28v4h10v-4"/>',
+  repeater: '<path d="M4 15h24v4H4zM4 22h24v4H4zM4 29h24v4H4zM28 17h10M28 24h14M28 31h10"/>',
+  gatling: '<circle cx="18" cy="24" r="12"/><circle cx="18" cy="24" r="2"/><circle cx="18" cy="15" r="2"/><circle cx="26" cy="20" r="2"/><circle cx="26" cy="28" r="2"/><circle cx="18" cy="33" r="2"/><circle cx="10" cy="28" r="2"/><circle cx="10" cy="20" r="2"/><path d="M30 22h14v4H30"/>',
+  scatter: '<path d="M4 20h18v8H4zM22 24 44 10M22 24h22M22 24l22 14"/>',
+  missile: '<path d="M6 24h26l8-5v10l-8-5M12 18l-4-6M12 30l-4 6M32 24h-8"/>',
+  decoy: '<circle cx="24" cy="24" r="5"/><path d="M24 6v8M24 34v8M6 24h8M34 24h8M11 11l6 6M31 31l6 6M37 11l-6 6M17 31l-6 6"/>',
+  noise: '<path d="M4 24h6l3-10 5 20 5-28 5 24 4-12h12"/>'
+}[t] || ''}</svg>`;
+// one floating tooltip that survives card re-renders
+document.addEventListener('mouseover', e => {
+  const t = e.target.closest && e.target.closest('[data-tip]'), tip = $('wtip');
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.innerHTML = WTIPS[t.dataset.tip] || ''; tip.style.display = 'block';
+  const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  tip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + 'px';
+});
 function render() {
   // header
   const note = ST.note || '';
@@ -243,12 +289,32 @@ function render() {
     const n = g('weapons.weapons.#len', 0), ws = [];
     for (let i = 0; i < n; i++) ws.push([g(`weapons.weapons[${i}].name`), g(`weapons.weapons[${i}].is_powered`), g(`weapons.weapons[${i}].ready_to_fire`), g(`weapons.weapons[${i}].contained_in_preset`)]);
     const cn = g('weapons.countermeasures.#len', 0), cms = [];
-    for (let i = 0; i < cn; i++) cms.push(`${en(g(`weapons.countermeasures[${i}].type`)).replace('COUNTERMEASURE TYPE ', '')}: <b>${g(`weapons.countermeasures[${i}].amount`)}</b>`);
+    const cmList = [];
+    for (let i = 0; i < cn; i++) { const t = String(g(`weapons.countermeasures[${i}].type`) || '').replace('COUNTERMEASURE_TYPE_', ''), a = g(`weapons.countermeasures[${i}].amount`) || 0; cms.push(t + a); cmList.push({type: t, amount: a}); CMMAX[t] = Math.max(CMMAX[t] || 0, a); }
+    const cmRaw = cmList.map(c => c.type + ':' + c.amount + '/' + CMMAX[c.type]);
     const sf = [['staggered_fire', 'Staggered'], ['gimbals_locked', 'Gimbals locked'], ['precision_lines', 'Prec lines'], ['use_lag_pips', 'Lag pips'], ['use_single_pips', 'Single pip'], ['use_fading_pips', 'Fading pips'], ['magnified_ui', 'Magnified UI']];
-    card('c-weapons', `Weapons · ${esc(g('weapons.preset_name', '?'))}`,
-      `<div class="wp">${ws.map(w => `<span style="${w[3] ? '' : 'color:var(--dim)'}">${esc(w[0])}</span><span class="${w[1] ? (w[2] ? 'good' : 'warnc') : 'badc'}">${w[1] ? (w[2] ? 'READY' : 'powered') : 'OFF'}</span>`).join('')}</div>
-       ${cms.length ? `<div style="margin-top:8px">${cms.join(' · ')}</div>` : ''}
-       <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k))).join('')}</div>`);
+    const key = JSON.stringify([ws, cms.length, g('weapons.preset_name'), sf.map(x => g('weapons.settings.' + x[0])), cmRaw, Object.keys(WLIB).map(k => (WLIB[k].items || []).length)]);
+    if (key !== WKEY) {
+      WKEY = key; WTIPS = {};
+      const groups = new Map();
+      ws.forEach((w, i) => { const cls = String(w[0] || '').replace(/_\d{8,}$/, ''); (groups.get(cls) || groups.set(cls, []).get(cls)).push({i, on: !!w[1], ready: !!w[2], inPreset: !!w[3]}); weaponNeed(cls); });
+      const wtile = (cls, mem) => {
+        const info = weaponInfo(cls), on = mem.filter(m => m.on).length, rd = mem.filter(m => m.ready).length, n = mem.length;
+        const tone = on === 0 ? 'off' : rd === n ? 'ok' : rd === 0 ? 'bad' : 'warn';
+        const id = 'w' + Object.keys(WTIPS).length;
+        WTIPS[id] = wtip(cls, info, mem, tone);
+        const pips = mem.map(m => `<i class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}"></i>`).join('');
+        return `<div class="tile wtile ${tone}${mem.every(m => !m.inPreset) ? ' nopreset' : ''}" data-tip="${id}">${n > 1 ? `<em class="cnt">×${n}</em>` : ''}${wIcon(info.type)}<b>${esc(info.short)}</b><small>S${info.size ?? '?'} · ${tone === 'off' ? 'OFF' : rd === n ? 'READY' : rd + '/' + n + ' ready'}</small><span class="wpips">${pips}</span></div>`;
+      };
+      const gunTiles = [...groups].map(([cls, mem]) => wtile(cls, mem)).join('');
+      const cmTiles = cmList.map(c => { const id = 'w' + Object.keys(WTIPS).length; const mx = CMMAX[c.type] || c.amount, f = mx ? c.amount / mx : 0, tone = c.amount === 0 ? 'bad' : f <= .5 ? 'warn' : 'ok';
+        WTIPS[id] = `<h4>${c.type === 'DECOY' ? 'Decoy (flares)' : c.type === 'NOISE' ? 'Noise (chaff)' : esc(c.type)}</h4><dl><dt>Remaining</dt><dd>${c.amount}</dd><dt>Most seen this session</dt><dd>${mx}</dd></dl><p>Green above half, yellow at half or below, red when empty. The game reports only the count, so capacity is the most seen since this page opened.</p>`;
+        return `<div class="tile wtile ${tone}" data-tip="${id}">${wIcon(c.type === 'DECOY' ? 'decoy' : 'noise')}<b>${c.type === 'DECOY' ? 'Decoys' : c.type === 'NOISE' ? 'Chaff' : esc(c.type)}</b><small>${c.amount} left</small></div>`; }).join('');
+      WHTML = `<div class="tiles wgrid">${gunTiles}${cmTiles}</div>
+       <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k))).join('')}</div>
+       <div class="empty" style="margin-top:6px">Hover an icon for stats. Telemetry reports powered / ready per gun, not ammo or heat.</div>`;
+    }
+    card('c-weapons', `Weapons · ${esc(g('weapons.preset_name', '?'))}`, WHTML);
   }
 
   // ---- contract
