@@ -101,7 +101,6 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 <div class="panel" data-panel="flight">
   <section class="card hero" id="c-ship"></section>
   <section class="card w2" id="c-locale"></section>
-<section class="card" id="c-quantum"></section>
   <section class="card" id="c-ifcs"></section>
   <section class="card" id="c-weapons"></section>
   <section class="card w2" id="c-power"></section>
@@ -204,6 +203,33 @@ const card = (id, title, body) => { $(id).innerHTML = `<h2>${title}</h2>${body}`
 const none = t => `<div class="empty">${t}</div>`;
 const pill = (label, on, state) => `<span class="pill ${state ?? (on ? 'on' : 'off')}">${label}</span>`;
 
+// ---- quantum trip tracker: speed is derived from how fast the remaining distance shrinks (telemetry has no QT speed)
+let QT = {trip: null}, QREF = null, QREFKEY = '';
+function trackQT() {
+  const Q = 'vehicle.state.quantum_travel.', st = String(g(Q + 'state') || '').replace('QUANTUM_TRAVEL_STATE_', ''), rem = g(Q + 'remaining_distance_m'), gt = g('header.game_time_unix_ms');
+  let T = QT.trip;
+  if (st === 'TRAVELING' && rem != null && gt != null) {
+    if (!T || T.ended) T = QT.trip = {ended: false, t0: gt, total: rem, dest: g(Q + 'destination.display_name'), samples: [], raw: [], vMax: 0, v: null, last: null, from: ''};
+    if (!T.last || gt - T.last.gt >= 400) {
+      if (T.last) {
+        const raw = (T.last.rem - rem) / ((gt - T.last.gt) / 1000);
+        if (raw >= 0) { T.raw.push(raw); if (T.raw.length > 3) T.raw.shift(); T.v = T.raw.reduce((a, b) => a + b, 0) / T.raw.length; T.vMax = Math.max(T.vMax, T.v); T.samples.push({t: (gt - T.t0) / 1000, v: T.v}); }
+      }
+      T.last = {gt, rem};
+    }
+    T.rem = rem; T.eta = g(Q + 'eta_seconds'); T.elapsed = (gt - T.t0) / 1000; T.dest = g(Q + 'destination.display_name') || T.dest;
+  } else if (T && !T.ended) { T.ended = true; T.elapsed = T.last ? (T.last.gt - T.t0) / 1000 : 0; T.v = null; T.eta = null; }
+}
+async function loadQref() {
+  const cls = SP && SP.state === 'ok' ? SP.class_name : ''; if (!cls || cls === QREFKEY) return;
+  const c = (SP.components || []).find(x => x.type === 'QuantumDrive'); if (!c) { QREFKEY = cls; QREF = null; return; }
+  QREFKEY = cls; QREF = {name: c.name, speed: null};
+  for (let t = 0; t < 10 && QREFKEY === cls; t++) {
+    try { const j = await (await fetch(`/api/catalogue?kind=QuantumDrive&size=${c.size || 2}`)).json(); if (j.state === 'ok') { const it = (j.items || []).find(i => i.name === c.name); if (it) QREF = {name: it.name, speed: it.s.speed, spool: it.s.spool, cooldown: it.s.cooldown}; return; } } catch (e) {}
+    await new Promise(r => setTimeout(r, 4000));
+  }
+}
+
 // ---- weapon icons / friendly data
 let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
 const MAKERS = {BEHR: 'Behring', KLWE: 'Klaus & Werner', GATS: 'Gallenson Tactical', GLSN: 'Gallenson Tactical', APAR: 'Apocalypse Arms', HRST: 'Hurston Dynamics', KRIG: 'Kruger Intergalactic', MXOX: 'MaxOx', AMRS: 'Amon & Reese', VNCL: 'Vanduul', BANU: 'Banu', ESPR: 'Esperia', TALN: 'Talon', PRAR: 'Preacher Armament', JOKR: 'Joker Engineering', ACOM: 'Aciedo', RSI: 'RSI', CRUS: 'Crusader', DRAK: 'Drake', MISC: 'MISC', ANVL: 'Anvil', ORIG: 'Origin', AEGS: 'Aegis'};
@@ -241,10 +267,14 @@ const wIcon = t => `<svg class="ico" viewBox="0 0 48 48">${{
   noise: '<path d="M4 24h6l3-10 5 20 5-28 5 24 4-12h12"/>'
 }[t] || ''}</svg>`;
 // one floating tooltip that survives card re-renders
+let TIPID = '';
 document.addEventListener('mouseover', e => {
   const t = e.target.closest && e.target.closest('[data-tip]'), tip = $('wtip');
-  if (!t) { tip.style.display = 'none'; return; }
-  tip.innerHTML = WTIPS[t.dataset.tip] || ''; tip.style.display = 'block';
+  if (!t) { tip.style.display = 'none'; TIPID = ''; return; }
+  const html = WTIPS[t.dataset.tip] || '';
+  if (TIPID === t.dataset.tip && tip.style.display === 'block') { if (tip.dataset.h !== html) { tip.innerHTML = html; tip.dataset.h = html; } return; }  // same icon: never re-measure or move
+  TIPID = t.dataset.tip; tip.innerHTML = html; tip.dataset.h = html;
+  tip.style.left = '0px'; tip.style.top = '0px'; tip.style.display = 'block';
   const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
   tip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + 'px';
@@ -262,7 +292,8 @@ function render() {
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
 
   const inVeh = has('vehicle.');
-  const hc = {g, has, SP, en, num, esc, dur, dist};
+  trackQT(); loadQref();
+  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF};
   const nm = g('vehicle.state.name');
   card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
   card('c-power', 'Power & warnings', HUD.power(hc));
@@ -281,7 +312,6 @@ function render() {
   card('c-locale', 'Local situation', HUD.locale(hc));
   card('c-foot', 'Operator status', HUD.onfoot(hc));
   card('c-locale2', 'Local situation', HUD.locale(hc));
-  card('c-quantum', 'Quantum drive', HUD.quantum(hc));
 
   // ---- weapons
   if (!has('weapons.')) card('c-weapons', 'Weapons', none('No weapon controls'));
@@ -624,7 +654,6 @@ function updateTabs() {
 }
 function applyOrder() {
   const o = {}, qs = g('vehicle.state.quantum_travel.state') || '';
-  if (/ALIGNING|TRAVELING/.test(qs)) o['c-quantum'] = -1;
   if (CTX && CTX.key === 'eva') o['c-vitals'] = -1;
   if (CTX && CTX.key === 'gunner') o['c-weapons'] = -1;
   document.querySelectorAll('.card[id^="c-"]').forEach(c => c.style.order = o[c.id] || 0);

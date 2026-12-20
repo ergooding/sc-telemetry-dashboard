@@ -229,9 +229,20 @@ tr.cx>td{background:rgba(56,232,255,.03)}
 .wtile.off{color:#4a6470;border-color:#1b2e38;background:rgba(5,14,21,.6)}.wtile.off b{color:#4a6470}
 .wtile.nopreset{border-style:dashed}
 .wpips{display:flex;justify-content:center;gap:3px;margin-top:3px;min-height:6px}.wpips i{width:7px;height:5px;background:#35606f}.wpips i.ok{background:var(--ok)}.wpips i.bad{background:var(--bad)}
-#wtip{position:fixed;display:none;z-index:50;pointer-events:none;max-width:320px;background:rgba(3,10,16,.97);border:1px solid var(--acc);padding:10px 12px;font-size:12px;box-shadow:0 0 18px rgba(56,232,255,.25)}
+#wtip{position:fixed;display:none;z-index:50;pointer-events:none;width:300px;box-sizing:border-box;background:rgba(3,10,16,.97);border:1px solid var(--acc);padding:10px 12px;font-size:12px;box-shadow:0 0 18px rgba(56,232,255,.25)}
 #wtip h4{margin:0 0 6px;color:var(--acc);letter-spacing:2px;text-transform:uppercase;font-size:12px}
 #wtip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0}#wtip dt{color:var(--dim)}#wtip dd{margin:0;text-align:right;font-weight:600}
 #wtip .wst{display:flex;flex-direction:column;gap:1px;margin-top:6px;border-top:1px solid #0f3a4b;padding-top:5px}
 #wtip .wst .ok{color:var(--ok)}#wtip .wst .bad{color:var(--bad)}#wtip .wst .off{color:#4a6470}
 #wtip p{margin:6px 0 0;color:var(--dim);font-size:11px}
+
+/* quantum strip inside the ship card */
+.qts{display:grid;grid-template-columns:auto minmax(220px,1fr) minmax(280px,1.6fr);gap:14px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #0f3a4b}
+.qt-l{display:flex;align-items:center;gap:8px}.qt-l .tile{width:92px}.qt-g{display:flex}
+.qt-kv{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 12px}.qt-kv span{display:block;color:var(--dim);font-size:10px;letter-spacing:1.6px}.qt-kv b{font-size:15px}
+.qt-prog{margin-top:8px}.qt-prog small{color:var(--dim);font-size:10px;letter-spacing:1px}
+.qcurve .qgrid{stroke:#0f3a4b;stroke-width:1;fill:none}.qcurve .qax{fill:var(--dim);font-size:9px}
+.qcurve .qline{stroke:var(--ok);stroke-width:2;fill:none;vector-effect:non-scaling-stroke}.qcurve .qarea{fill:rgba(60,255,150,.12);stroke:none}
+.qcurve .qref{stroke:var(--acc);stroke-width:1;stroke-dasharray:3 4;fill:none;vector-effect:non-scaling-stroke;opacity:.8}
+.qcurve .qdot{fill:#fff;filter:drop-shadow(0 0 4px var(--ok))}.qcap{color:var(--dim);font-size:10px;letter-spacing:1px}
+@media(max-width:1000px){.qts{grid-template-columns:1fr}}

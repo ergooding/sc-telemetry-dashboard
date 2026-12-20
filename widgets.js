@@ -179,7 +179,10 @@ const HUD = (() => {
     const sp = g(I + 'speed') || 0, kmh = sp * 3.6, scale = (st && st.speed_max) || 1300;
     const qt = /TRAVELING/.test(g(V + 'quantum_travel.state') || '');
     const markers = st && st.speed_scm ? [{at: st.speed_scm / scale}] : [];
-    const speed = arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 178, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
+    const T = c.QT, qs = T && !T.ended && T.v != null;
+    const qmax = Math.max((T && T.vMax) || 0, ((c.QREF && c.QREF.speed) || 0) * 1e6) * 1.05 || 3e8;
+    const speed = qs ? arc({v: clamp(T.v / qmax), text: (T.v / 1e6).toFixed(0), sub: 'Mm/s', label: 'QUANTUM SPEED', size: 178, segs: 44, force: 'ok', markers: c.QREF && c.QREF.speed ? [{at: c.QREF.speed * 1e6 / qmax}] : []})
+      : arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 178, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
     const alt = g(I + 'altitude'), rad = g(I + 'radar_altitude'), vsi = g(I + 'vertical_speed_indicator');
     const h2 = g(I + 'hydrogen_fuel'), qf = g(I + 'quantum_fuel');
     const boost = g(I + 'boost.reserves'), gm = g(I + 'g_meter.current'), gp = g(I + 'g_meter.max');
@@ -203,8 +206,47 @@ const HUD = (() => {
         ${compass(g(I + 'heading'))}
         <div class="hdgnum">${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0')}°</div>
         <div class="ros">${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
-      </div></div>${statusTiles(c)}`;
+      </div></div>${statusTiles(c)}${qtstrip(c)}`;
   }
+
+  /** Quantum strip inside the ship card: drive state, trip progress and the speed curve for the current/last trip. */
+  function qtstrip(c) {
+    const { g, esc, dur, dist } = c, Q = V + 'quantum_travel.', T = c.QT, R = c.QREF;
+    const st = stripEnum(g(Q + 'state') || '', 'QUANTUM_TRAVEL_STATE_');
+    if (!st && !T) return '';
+    const tone = {OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[st] || 'off';
+    const spool = g(Q + 'spool_ratio'), cal = g(Q + 'calibration_ratio');
+    const live = T && !T.ended, mm = v => (v / 1e6).toFixed(1);
+    const dest = g(Q + 'destination.display_name') || (T && T.dest);
+    const prog = T && T.total ? clamp(1 - (live ? T.rem : (T.rem ?? 0)) / T.total) : null;
+    const info = T ? `<div class="qt-kv"><div><span>${live ? 'TRAVELING TO' : 'LAST TRIP'}</span><b>${esc(T.dest || '—')}</b></div>
+        <div><span>${live ? 'ETA' : 'DURATION'}</span><b>${live ? (T.eta != null ? dur(T.eta) : '—') : dur(T.elapsed)}</b></div>
+        <div><span>${live ? 'REMAINING' : 'DISTANCE'}</span><b>${live ? dist(T.rem) : dist(T.total)}</b></div>
+        <div><span>SPEED ${live ? 'NOW' : 'PEAK'}</span><b>${live ? (T.v != null ? mm(T.v) : '—') : mm(T.vMax)} Mm/s</b></div></div>
+        ${prog != null ? `<div class="qt-prog">${bar({v: live ? prog : 1, segs: 40, h: 8, force: live ? 'ok' : 'cy'})}<small>${Math.round((live ? prog : 1) * 100)}% of ${dist(T.total)}</small></div>` : ''}`
+      : `<div class="qt-kv"><div><span>DESTINATION</span><b>${esc(dest || 'none set')}</b></div></div>`;
+    return `<div class="qts"><div class="qt-l">${tile(tone, svg('qd', {s: st}), 'QUANTUM', st || '—')}
+      <div class="qt-g">${arc({v: spool, text: Math.round((spool || 0) * 100), sub: '%', label: 'SPOOL', size: 78, segs: 20, force: 'cy'})}${arc({v: cal, text: Math.round((cal || 0) * 100), sub: '%', label: 'CALIB', size: 78, segs: 20, force: 'cy'})}</div></div>
+      <div class="qt-m">${info}</div><div class="qt-c">${qtcurve(T, R, live)}</div></div>`;
+  }
+
+  /** Speed-vs-time curve for the trip. Dotted line = stock drive speed (wiki), extent = elapsed + ETA while travelling. */
+  function qtcurve(T, R, live) {
+    if (!T || T.samples.length < 2) return '<div class="empty">Speed curve appears once you are travelling.</div>';
+    const W = 420, H = 120, L = 34, B = 18, Tp = 8, pw = W - L - 6, ph = H - B - Tp;
+    const xmax = Math.max(T.elapsed + (live && T.eta ? T.eta : 0), 10), ref = R && R.speed ? R.speed * 1e6 : 0, ymax = Math.max(T.vMax, ref) * 1.1 || 1;
+    const X = t => L + t / xmax * pw, Y = v => Tp + ph - v / ymax * ph;
+    const pts = T.samples.map(p => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`);
+    const last = T.samples[T.samples.length - 1];
+    let svg = `<svg class="qcurve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" width="100%" height="${H}">`;
+    for (let i = 0; i <= 4; i++) { const y = Tp + ph * i / 4; svg += `<path class="qgrid" d="M${L} ${y}H${W - 6}"/><text class="qax" x="${L - 4}" y="${y + 3}" text-anchor="end">${mm(ymax * (1 - i / 4))}</text>`; }
+    svg += `<text class="qax" x="${L}" y="${H - 4}">0 s</text><text class="qax" x="${W - 6}" y="${H - 4}" text-anchor="end">${live && T.eta ? 'ETA ' + dur(T.elapsed + T.eta) : dur(T.elapsed)}</text>`;
+    if (ref) svg += `<path class="qref" d="M${L} ${Y(ref)}H${W - 6}"/><text class="qax" x="${W - 8}" y="${Y(ref) - 3}" text-anchor="end">${esc2(R.name)} stock ${mm(ref)}</text>`;
+    svg += `<path class="qarea" d="M${X(T.samples[0].t).toFixed(1)},${Tp + ph} L${pts.join(' L')} L${X(last.t).toFixed(1)},${Tp + ph}Z"/><path class="qline" d="M${pts.join(' L')}"/>`;
+    if (live) svg += `<circle class="qdot" cx="${X(last.t).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.5"/>`;
+    return svg + '</svg><small class="qcap">speed (Mm/s) vs time · derived from distance remaining</small>';
+  }
+  function mm(v) { return (v / 1e6).toFixed(1); }
 
   function power(c) {
     const { g } = c;
