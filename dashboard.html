@@ -230,6 +230,7 @@ async function loadQref() {
 }
 
 // ---- weapon icons / friendly data
+let FGRP = {sig: '', g: {}};  // fire groups learned this session: preset index -> {name, set of weapon indexes}
 let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
 const MAKERS = {BEHR: 'Behring', KLWE: 'Klaus & Werner', GATS: 'Gallenson Tactical', GLSN: 'Gallenson Tactical', APAR: 'Apocalypse Arms', HRST: 'Hurston Dynamics', KRIG: 'Kruger Intergalactic', MXOX: 'MaxOx', AMRS: 'Amon & Reese', VNCL: 'Vanduul', BANU: 'Banu', ESPR: 'Esperia', TALN: 'Talon', PRAR: 'Preacher Armament', JOKR: 'Joker Engineering', ACOM: 'Aciedo', RSI: 'RSI', CRUS: 'Crusader', DRAK: 'Drake', MISC: 'MISC', ANVL: 'Anvil', ORIG: 'Origin', AEGS: 'Aegis'};
 const camel = x => x.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
@@ -329,7 +330,10 @@ function render() {
     for (let i = 0; i < cn; i++) { const t = String(g(`weapons.countermeasures[${i}].type`) || '').replace('COUNTERMEASURE_TYPE_', ''), a = g(`weapons.countermeasures[${i}].amount`) || 0; cms.push(t + a); cmList.push({type: t, amount: a}); CMMAX[t] = Math.max(CMMAX[t] || 0, a); }
     const cmRaw = cmList.map(c => c.type + ':' + c.amount + '/' + CMMAX[c.type]);
     const sf = [['staggered_fire', 'Staggered'], ['gimbals_locked', 'Gimbals locked'], ['precision_lines', 'Prec lines'], ['use_lag_pips', 'Lag pips'], ['use_single_pips', 'Single pip'], ['use_fading_pips', 'Fading pips'], ['magnified_ui', 'Magnified UI']];
-    const key = JSON.stringify([ws, cms.length, g('weapons.preset_name'), sf.map(x => g('weapons.settings.' + x[0])), cmRaw, Object.keys(WLIB).map(k => (WLIB[k].items || []).length)]);
+    const gsig = (g('vehicle.state.name') || '') + '|' + n, pidx = g('weapons.preset_index', 0), pname = g('weapons.preset_name') || '';
+    if (FGRP.sig !== gsig) FGRP = {sig: gsig, g: {}};
+    if (n) FGRP.g[pidx] = {name: pname, set: ws.map((w, i) => w[3] ? i : -1).filter(i => i >= 0)};
+    const key = JSON.stringify([ws, FGRP.g, cms.length, g('weapons.preset_name'), sf.map(x => g('weapons.settings.' + x[0])), cmRaw, Object.keys(WLIB).map(k => (WLIB[k].items || []).length)]);
     if (key !== WKEY) {
       WKEY = key; WTIPS = {};
       const groups = new Map();
@@ -339,16 +343,20 @@ function render() {
         const tone = on === 0 ? 'off' : rd === n ? 'ok' : rd === 0 ? 'bad' : 'warn';
         const id = 'w' + Object.keys(WTIPS).length;
         WTIPS[id] = wtip(cls, info, mem, tone);
-        const pips = mem.map(m => `<i class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}"></i>`).join('');
-        return `<div class="tile wtile ${tone}${mem.every(m => !m.inPreset) ? ' nopreset' : ''}" data-tip="${id}">${n > 1 ? `<em class="cnt">×${n}</em>` : ''}${wIcon(info.type)}<b>${esc(info.short)}</b><small>S${info.size ?? '?'} · ${tone === 'off' ? 'OFF' : rd === n ? 'READY' : rd + '/' + n + ' ready'}</small><span class="wpips">${pips}</span></div>`;
+        const pips = mem.map(m => `<i class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}${m.inPreset ? ' ing' : ''}"></i>`).join('');
+        const inG = mem.filter(m => m.inPreset).length, gk = inG === n ? 'all' : inG ? 'part' : 'none';
+        const seenIn = Object.keys(FGRP.g).filter(k => mem.some(m => FGRP.g[k].set.includes(m.i))).map(k => +k + 1);
+        WTIPS[id] += `<p class="gline">Active fire group: ${gk === 'all' ? 'all ' + n + ' in it' : gk === 'part' ? inG + ' of ' + n + ' in it' : 'not in it'}${seenIn.length ? ' · seen in group' + (seenIn.length > 1 ? 's ' : ' ') + seenIn.join(', ') : ''}</p>`;
+        return `<div class="tile wtile ${tone} fg-${gk}" data-tip="${id}"><span class="gbd" title="active fire group">${gk === 'all' ? '◆' : gk === 'part' ? '◈' : '◇'}</span>${n > 1 ? `<em class="cnt">×${n}</em>` : ''}${wIcon(info.type)}<b>${esc(info.short)}</b><small>S${info.size ?? '?'} · ${tone === 'off' ? 'OFF' : rd === n ? 'READY' : rd + '/' + n + ' ready'}</small><span class="wpips">${pips}</span></div>`;
       };
       const gunTiles = [...groups].map(([cls, mem]) => wtile(cls, mem)).join('');
       const cmTiles = cmList.map(c => { const id = 'w' + Object.keys(WTIPS).length; const mx = CMMAX[c.type] || c.amount, f = mx ? c.amount / mx : 0, tone = c.amount === 0 ? 'bad' : f <= .5 ? 'warn' : 'ok';
         WTIPS[id] = `<h4>${c.type === 'DECOY' ? 'Decoy (flares)' : c.type === 'NOISE' ? 'Noise (chaff)' : esc(c.type)}</h4><dl><dt>Remaining</dt><dd>${c.amount}</dd><dt>Most seen this session</dt><dd>${mx}</dd></dl><p>Green above half, yellow at half or below, red when empty. The game reports only the count, so capacity is the most seen since this page opened.</p>`;
         return `<div class="tile wtile ${tone}" data-tip="${id}">${wIcon(c.type === 'DECOY' ? 'decoy' : 'noise')}<b>${c.type === 'DECOY' ? 'Decoys' : c.type === 'NOISE' ? 'Chaff' : esc(c.type)}</b><small>${c.amount} left</small></div>`; }).join('');
-      WHTML = `<div class="tiles wgrid">${gunTiles}${cmTiles}</div>
+      const gstrip = `<div class="fgs"><span>FIRE GROUP</span>${Object.keys(FGRP.g).sort((a, b) => a - b).map(k => `<b class="${+k === pidx ? 'act' : ''}" title="${esc(FGRP.g[k].name || 'group ' + (+k + 1))}: ${FGRP.g[k].set.length} of ${n} guns">${+k + 1}<small>${FGRP.g[k].set.length}/${n}</small></b>`).join('')}<em>${esc(pname || 'group ' + (pidx + 1))}</em></div>`;
+      WHTML = `${gstrip}<div class="tiles wgrid">${gunTiles}${cmTiles}</div>
        <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k))).join('')}</div>
-       <div class="empty" style="margin-top:6px">Hover an icon for stats. Telemetry reports powered / ready per gun, not ammo or heat.</div>`;
+       <div class="empty" style="margin-top:6px">Hover an icon for stats. ◆ all guns in the active fire group · ◈ some · ◇ none; a lit bar under a tile marks a gun that is in the group. The game only reports the active group, so other groups appear here after you cycle through them. Telemetry reports powered / ready per gun, not ammo or heat.</div>`;
     }
     card('c-weapons', `Weapons · ${esc(g('weapons.preset_name', '?'))}`, WHTML);
   }
