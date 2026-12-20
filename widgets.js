@@ -252,10 +252,10 @@ const HUD = (() => {
     const { g } = c;
     if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none('No data');
     const P = V + 'power.', names = [['powerplants', 'POWERPLANT'], ['engines', 'ENGINES'], ['weapons', 'WEAPONS'], ['coolers', 'COOLERS'], ['life_support', 'LIFE SUPPORT'], ['gravity_generators', 'GRAVITY'], ['sensors', 'SENSORS'], ['shield_generators', 'SHIELD GEN'], ['shield_emitters', 'SHIELD EMIT']];
-    const tiles = names.map(([k, l]) => { const on = g(P + k); return on == null ? '' : tile(on ? 'cy' : 'bad', svg(k, {}, !on), l, on ? 'ONLINE' : 'OFFLINE'); }).join('');
+    const tiles = names.map(([k, l]) => { const on = g(P + k); return on == null ? '' : `<div class="pw ${on ? 'cy' : 'bad'}" title="${l}: ${on ? 'online' : 'OFFLINE'}">${svg(k, {}, !on)}<span>${l}</span></div>`; }).join('');
     const A = V + 'annunciators.', an = [['pwr', 'PWR'], ['wpn', 'WPN'], ['thr', 'THR'], ['shld', 'SHLD'], ['cool', 'COOL'], ['qdrv', 'QDRV'], ['radr', 'RADR'], ['prox', 'PROX'], ['hit', 'HIT'], ['misl', 'MISL']];
-    const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); return `<div class="lamp ${s}" title="${s}"><i></i>${l}</div>`; }).join('');
-    return `<div class="tiles small">${tiles}</div><div class="lamps">${lamps}</div><div class="empty" style="margin-top:8px">Pip allocation is not exposed by the API — only on/off per group.</div>`;
+    const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); return `<div class="lamp ${s}" title="${l}: ${s || 'n/a'}"><i></i>${l}</div>`; }).join('');
+    return `<div class="pws" title="Pip allocation is not exposed by the API, only on/off per group">${tiles}</div><div class="lamps mini">${lamps}</div>`;
   }
 
   function shields(c) {

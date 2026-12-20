@@ -103,7 +103,6 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
   <section class="card w2" id="c-locale"></section>
   <section class="card" id="c-ifcs"></section>
   <section class="card" id="c-weapons"></section>
-  <section class="card w2" id="c-power"></section>
 </div>
 <div class="panel" data-panel="hangar">
   <section class="card hero" id="c-hangar"></section>
@@ -296,16 +295,16 @@ function render() {
   const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF};
   const nm = g('vehicle.state.name');
   card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
-  card('c-power', 'Power & warnings', HUD.power(hc));
+  const PWR = HUD.power(hc);
 
   // ---- IFCS
   const F = 'vehicle.state.flight.settings.';
-  if (!has(F)) card('c-ifcs', 'Flight control (IFCS)', none('No data'));
+  if (!has(F)) card('c-ifcs', 'Flight control & power', PWR);
   else {
     const sets = [['ifcs_coupled', 'Coupled'], ['ifcs_esp', 'ESP'], ['ifcs_g_safe', 'G-safe'], ['ifcs_cruise_mode', 'Cruise'], ['ifcs_speed_limiter', 'Speed limiter'], ['ifcs_proximity_assist', 'Prox assist'], ['ifcs_proximity_assist_landing', 'Prox (landing)'], ['ifcs_stability', 'Stability'], ['ifcs_core', 'IFCS core'], ['ifcs_gravity_compensation', 'Grav comp'], ['ifcs_wind_compensation', 'Wind comp'], ['ifcs_command_behaviour', 'Command']];
     const flags = [['advanced_hud_enabled_scm', 'Adv HUD SCM'], ['advanced_hud_enabled_nav', 'Adv HUD NAV'], ['advanced_hud_labels', 'HUD labels'], ['course_prediction', 'Course pred'], ['flight_light_amplification', 'Light amp'], ['ifcs_spacebreak_enables_boost', 'Spacebrake→boost'], ['ifcs_g_safe_disabled_by_boost', 'Boost kills G-safe']];
-    card('c-ifcs', 'Flight control (IFCS)',
-      `<div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active')) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
+    card('c-ifcs', 'Flight control & power',
+      PWR + `<div style="height:10px"></div><div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active')) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
        <div style="height:8px"></div><div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k))).join('')}</div>`);
   }
 

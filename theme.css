@@ -246,3 +246,11 @@ tr.cx>td{background:rgba(56,232,255,.03)}
 .qcurve .qref{stroke:var(--acc);stroke-width:1;stroke-dasharray:3 4;fill:none;vector-effect:non-scaling-stroke;opacity:.8}
 .qcurve .qdot{fill:#fff;filter:drop-shadow(0 0 4px var(--ok))}.qcap{color:var(--dim);font-size:10px;letter-spacing:1px}
 @media(max-width:1000px){.qts{grid-template-columns:1fr}}
+
+/* compact power row (inside the flight-control card) */
+.pws{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:5px}
+.pw{display:flex;align-items:center;gap:5px;padding:3px 6px;border:1px solid #14586d;background:rgba(5,14,21,.85);color:var(--acc);font-size:9px;letter-spacing:1px;font-weight:700;text-transform:uppercase;white-space:nowrap;overflow:hidden}
+.pw .ico{width:20px;height:20px;flex:none;stroke-width:2.6}.pw span{overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.pw.bad{color:var(--bad);border-color:#7a2430;background:rgba(80,10,20,.25)}.pw.bad span{color:var(--bad)}
+.lamps.mini{margin-top:5px;gap:4px;grid-template-columns:repeat(5,1fr)}.lamps.mini .lamp{padding:3px 0;font-size:9px;letter-spacing:1px}.lamps.mini .lamp i{width:7px;height:7px}
+.pw{font-size:8.5px;letter-spacing:.2px;gap:4px;padding:3px 4px}.pw .ico{width:18px;height:18px}
