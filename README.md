@@ -1,52 +1,51 @@
-# Star Citizen telemetry dashboard (unofficial)
+# Star Citizen Telemetry Dashboard (unofficial)
 
-A local dashboard for the game's telemetry service: live ship/pilot status, a context-aware layout, a hangar log and
-weapon loadout planner, and station shop prices. Everything runs on your own computer; telemetry never leaves it.
+A live dashboard for your Star Citizen game: ship status, weapons, quantum travel, loadout planner and shop prices.
+It runs only on your own PC.
 
-Unofficial fan tool. Not affiliated with or endorsed by Cloud Imperium Games, UEX or the Star Citizen Wiki.
+![Flight](docs/flight.png)
 
-## Set up
+## Install (about 5 minutes, no coding)
 
-1. Install Python 3.12 or newer.
-2. In this folder:
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-3. Generate the telemetry protocol stubs (`gen/`) from a clone of the
-   [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk). They are not included in this repository:
-   ```powershell
-   git clone https://github.com/cig-oss/starcitizen-sdk
-   .\gen_proto.ps1 -Sdk .\starcitizen-sdk
-   ```
-4. Start it and open <http://127.0.0.1:8650/>:
-   ```powershell
-   .\run.ps1
-   ```
-5. Open the **Settings** tab (it opens by itself on first run):
-   - **Game telemetry:** enable the telemetry service in the game (Options → Comms) and paste its passphrase.
-   - **UEX shop prices (optional):** create a free account at [uexcorp.space](https://uexcorp.space), create an *app*
-     (API → My Apps) and paste the app's **Bearer token**.
-   - Tick *Remember on this computer* to keep them. On Windows they are encrypted with your login (DPAPI).
+1. **Install Python** from [python.org/downloads](https://www.python.org/downloads/). On the first screen, tick **"Add python.exe to PATH"**.
+2. **Download this project:** green **Code** button, then **Download ZIP**. Unzip it anywhere.
+3. **Double-click `setup.bat`** and wait until it says "All set".
+4. **Double-click `start.bat`.** Your browser opens the dashboard.
+5. In the dashboard, open **Settings**. In the game go to **Options → Comms**, switch on the telemetry service, and paste its passphrase. Click **Save & connect**.
 
-## Good citizenship
+Next time, just double-click `start.bat` while the game is running.
 
-- **Controls** (the buttons that press in-game actions) only send one documented action per click, never
-  automatically, and are disarmed until you arm them. Telemetry never triggers an action.
-- The Star Citizen Wiki API and UEX are free, community-run services. This tool caches everything on disk and
-  rate-limits itself. Please consider supporting them (links in the page footer).
-- UEX prices are community reports and may be stale or wrong. Wiki ship data can lag the current game build.
+*Optional, for shop prices:* make a free account at [uexcorp.space](https://uexcorp.space), create an **app** (API → My Apps), and paste the app's **Bearer token** in Settings.
+
+## What you get
+
+| | |
+|---|---|
+| ![Flight](docs/flight.png) **Flight**: speed, shields, fuel, quantum travel with a speed curve, weapons (hover for stats), power, contract. | ![Hangar](docs/hangar.png) **Hangar**: ships you've flown, and a loadout planner for guns and components. |
+| ![Shops](docs/shops.png) **Shops**: station shop prices, for your location or any other. | ![Pilot](docs/pilot.png) **Pilot**: health, oxygen and the environment around you. |
+| ![Controls](docs/controls.png) **Controls**: optional buttons that press in-game actions, one click at a time. | ![Settings](docs/settings.png) **Settings**: your passphrase and token. They stay on your PC. |
+
+The dashboard follows what you're doing and switches tab for you. You can turn that off at the top.
+
+## Good to know
+
+- **Unofficial fan tool.** Not affiliated with CIG, UEX or the Star Citizen Wiki.
+- Everything stays on your PC. Nothing you do in the game is sent anywhere.
+- Controls only press one documented game action per click, never automatically, and are switched off until you arm them.
+- Shop prices come from [UEX](https://uexcorp.space) and ship and weapon stats from the [Star Citizen Wiki](https://api.star-citizen.wiki). Both are free and community-run, so this tool caches everything and asks gently. Please support them: [UEX on Patreon](https://www.patreon.com/uexcorp/membership), [Star Citizen Wiki on Ko-fi](https://ko-fi.com/starcitizentools).
+- Prices are reported by players and can be out of date. Wiki stats can lag behind the game version.
+- Streaming or sharing a screenshot? Add `?privacy=1` to the address to blur your name and balance.
+- The game's telemetry doesn't report ammo or heat, so gun tiles show ready / not ready only.
 
 ## Licence
 
 The code here is MIT (see `LICENSE`). Using it with the game means accepting the Star Citizen Developer Terms and
-Licence from the SDK: free, non-commercial, Star Citizen only. The Wiki API and UEX have their own terms.
+Licence from the [SDK](https://github.com/cig-oss/starcitizen-sdk): free, non-commercial, Star Citizen only.
+`setup.bat` downloads the SDK's protocol files straight from CIG; they are not included in this repository.
 
-## Files
+## For developers
 
-- `gen_proto.ps1` — generates `gen/` from the SDK. `collector.py` — telemetry client + local web server. `run.ps1` — launcher (`-Prompt` asks for credentials in
-  the terminal instead; `-Capture` records raw frames).
-- `dashboard.html`, `widgets.js`, `theme.css` — the page. Edits show up on refresh.
-- `wiki_cache.py`, `uex_cache.py`, `hangar.py`, `settings.py` — caches, local logs and saved credentials.
-- `data/` (events, hangar log, loadouts), `cache/` (wiki and UEX responses), `config/` (saved credentials) are
-  created locally. **Do not share `config/` or `data/`.**
+`collector.py` (Python, gRPC) serves `dashboard.html`, `widgets.js` and `theme.css` on 127.0.0.1:8650; edits to those
+three show on refresh. `run.ps1 -Prompt` asks for credentials in the terminal instead of the Settings tab.
+`gen_proto.ps1 -Sdk <path>` regenerates `gen/` from a local SDK clone. Runtime folders `config/`, `data/` and
+`cache/` are created locally and are git-ignored: do not share them.
