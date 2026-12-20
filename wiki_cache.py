@@ -490,9 +490,23 @@ class WikiCache:
         w = d.get("weaponry") or {}
         return {"state": "ok", "class_name": cls, "name": d.get("game_name") or d.get("name"),
                 "version": rec.get("version"), "spots": spots, "sizes": sorted(sizes),
-                "components": comps, "comp_sizes": {k: sorted(v) for k, v in csizes.items()},
+                "components": comps, "armor": self._armor(d), "comp_sizes": {k: sorted(v) for k, v in csizes.items()},
                 "stock_totals": {"pilot_dps": w.get("pilot_dps"), "pilot_alpha": w.get("pilot_alpha"),
                                  "pilot_sustained": w.get("pilot_sustained_dps"), "turret_dps": w.get("turret_dps")}}
+
+    @staticmethod
+    def _armor(d):
+        """Hull/armour/shield resistances from the wiki ship record. Damage multipliers are the fraction of damage that gets through (1 = full)."""
+        ar = d.get("armor") or {}
+        if not ar:
+            return None
+        dm, sm = ar.get("damage_multipliers") or {}, ar.get("signal_multipliers") or {}
+        sr = dig(d, "shield", "resistance") or {}
+        keys = ("physical", "energy", "distortion", "thermal", "biochemical", "stun")
+        return {"armor_hp": ar.get("health"), "hull_hp": d.get("health"),
+                "takes": {k: dm.get(k) for k in keys if dm.get(k) is not None},
+                "signal": {"ir": sm.get("infrared"), "em": sm.get("electromagnetic"), "cs": sm.get("cross_section")},
+                "shield_blocks": {k: [sr[k].get("minimum"), sr[k].get("maximum")] for k in keys if isinstance(sr.get(k), dict)}}
 
     def specs(self, cls):
         cls = cls or self.current
@@ -531,5 +545,6 @@ class WikiCache:
                     "sig_ir": dig(d, "emission", "ir"), "sig_em": dig(d, "emission", "em_max"), "cross_section": d.get("cross_section"),
                     "power_segments": dig(d, "power", "generation_segments"), "cooling_segments": dig(d, "cooling", "generation_segments"),
                 },
+                "armor": self._armor(d),
                 "components": [{"type": k[0], "name": k[1], "size": k[2], "grade": k[3], "count": n}
                                for k, n in sorted(ports.items(), key=lambda kv: (INTERESTING.index(kv[0][0]), str(kv[0][1])))]}

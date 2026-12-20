@@ -196,7 +196,7 @@ const HUD = (() => {
         ${st && st.speed_scm ? `<div class="subline">SCM ${num(st.speed_scm)} m/s · MAX ${num(st.speed_max)} m/s <span>(stock)</span></div>` : ''}
       </div>
       <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr})}
-        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div></div>
+        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div>${SP && SP.state === 'ok' && SP.armor ? `<div class="subline">ARMOUR ${compact(SP.armor.armor_hp)} HP${DMGT.map(([k, l]) => SP.armor.takes && SP.armor.takes[k] != null && Math.abs(SP.armor.takes[k] - 1) > .01 ? ' · ' + l.slice(0, 4).toLowerCase() + ' ' + (SP.armor.takes[k] < 1 ? '−' : '+') + Math.abs(Math.round((1 - SP.armor.takes[k]) * 100)) + '%' : '').join('')}</div>` : ''}</div>
       <div class="hcol rcol">
         <div class="rtop">
           <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
@@ -418,6 +418,7 @@ const HUD = (() => {
     pin: '<path d="M24 44S10 30 10 20a14 14 0 0 1 28 0c0 10-14 24-14 24z"/><circle cx="24" cy="20" r="5"/>',
     cash: '<path d="M5 12h38v24H5z"/><circle cx="24" cy="24" r="6"/><path d="M11 18v0M37 30v0"/>',
     heart: '<path d="M24 41S6 30 6 17a9 9 0 0 1 18-2 9 9 0 0 1 18 2c0 13-18 24-18 24z"/>',
+    flame: '<path d="M24 4c2 9 11 12 11 23a11 11 0 0 1-22 0c0-6 4-9 4-15 4 2 6 6 6 8 2-4 1-10 1-16z"/>',
     lungs: '<path d="M22 6v16c0 8-4 16-10 16-4 0-6-3-6-8 0-8 6-20 12-24zM26 6v16c0 8 4 16 10 16 4 0 6-3 6-8 0-8-6-20-12-24z"/>'
   };
   const icon = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 48 48">${ICONS[n] || ICONS.box}</svg>`;
@@ -462,5 +463,48 @@ const HUD = (() => {
       <div class="cmeta">${sig.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>
       ${peers.length > 1 ? `<div class="cnote">bars compare against ${peers.length} size-${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())}s${stock ? '; white tick = stock part' : ''}</div>` : ''}</div>`;
   }
-  return {icon, ICONS, component, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};
+
+
+  // ------------------------------------------------------------------ armour (stock figures from the wiki; telemetry only reports hull health)
+  const DMGT = [['physical', 'Physical', 'ammo'], ['energy', 'Energy', 'bolt'], ['distortion', 'Distortion', 'noise'], ['thermal', 'Thermal', 'flame']];
+  /** One tile per damage type: how much gets through the armour (lower is better) and how much the shield blocks at best. */
+  function armorTiles(ar) {
+    if (!ar) return '';
+    const tl = DMGT.map(([k, label, ic]) => {
+      const t = ar.takes && ar.takes[k], sb = ar.shield_blocks && ar.shield_blocks[k];
+      if (t == null) return '';
+      const pct = Math.round((1 - t) * 100), tone = t < .95 ? 'ok' : t > 1.05 ? 'warn' : 'cy';
+      return `<div class="tile ${tone} pt" title="${label}: armour lets ${Math.round(t * 100)}% through${sb ? '; shield absorbs up to ' + Math.round(sb[1] * 100) + '%' : ''}">${icon(ic)}<b>${pct === 0 ? '0%' : (pct > 0 ? '−' : '+') + Math.abs(pct) + '%'}</b><small>${label}</small>${sb && sb[1] ? `<em class="dl">shield ${Math.round(sb[1] * 100)}%</em>` : ''}</div>`;
+    }).join('');
+    const sg = ar.signal || {}, sig = [['ir', 'IR'], ['em', 'EM'], ['cs', 'Cross-sec.']].filter(([k]) => sg[k] != null)
+      .map(([k, l]) => `<div class="tile ${sg[k] < .95 ? 'ok' : sg[k] > 1.05 ? 'warn' : 'cy'} pt">${icon('radar')}<b>×${(+sg[k]).toFixed(2)}</b><small>${l} signature</small></div>`).join('');
+    return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${tl}${sig}</div>`;
+  }
+
+  // ------------------------------------------------------------------ compare two parts (equipped vs candidate)
+  const WSTATS = [['Burst DPS', 'dps', v => compact(v)], ['Sustained (60 s)', 'sustained', v => compact(v)], ['Alpha / shot', 'alpha', v => v.toFixed(1)], ['Fire rate', 'rpm', v => compact(v) + ' rpm'],
+    ['Range', 'range', v => compact(v) + ' m'], ['Projectile speed', 'speed', v => compact(v) + ' m/s'], ['Ammo capacity', 'ammo', v => compact(v)]];
+  function compare(a, b, o = {}) {
+    if (!a || !b) return '';
+    const comp = !!CSTATS[a.kind] && a.kind === b.kind;
+    const defs = (comp ? CSTATS[a.kind].map(([l, k, f, inv]) => [l, it => it.s && it.s[k], f, inv]) : WSTATS.map(([l, k, f]) => [l, it => it[k], f]))
+      .concat(comp ? [['Power draw', it => it.power, v => v + ' seg', 1], ['Mass', it => it.mass, v => Math.round(v) + ' kg', 1]] : [])
+      .concat([['Price', it => it.price, v => compact(v) + ' aUEC', 1]]);
+    let better = 0, worse = 0;
+    const rows = defs.map(([label, get, fmt, inv]) => {
+      const x = get(a), y = get(b); if (x == null && y == null) return '';
+      if (x == null || y == null) return `<div class="cmprow"><small>${label}</small><div class="cmpb"><span>${x == null ? '—' : fmt(x)}</span></div><div class="cmpb"><span>${y == null ? '—' : fmt(y)}</span></div><em class="same">n/a</em></div>`;
+      const hi = Math.max(x || 0, y || 0) || 1, d = (y || 0) - (x || 0), pct = x ? d / x * 100 : null, good = inv ? d < 0 : d > 0, same = Math.abs(d) < 1e-9 || (pct != null && Math.abs(pct) < .05);
+      if (!same) good ? better++ : worse++;
+      const cls = same ? 'same' : good ? 'good' : 'badc', tone = same ? 'cy' : good ? 'ok' : 'bad';
+      return `<div class="cmprow"><small>${label}</small>
+        <div class="cmpb"><span>${x == null ? '—' : fmt(x)}</span>${bar({v: x == null ? 0 : x / hi, segs: 20, h: 7, force: 'cy'})}</div>
+        <div class="cmpb"><span>${y == null ? '—' : fmt(y)}</span>${bar({v: y == null ? 0 : y / hi, segs: 20, h: 7, force: tone})}</div>
+        <em class="${cls}">${same ? '=' : (d > 0 ? '+' : '−') + (pct != null ? Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 1 : 0) + '%' : fmt(Math.abs(d)))}</em></div>`;
+    }).join('');
+    const head = (it, tag) => `<div class="cmph"><small>${tag}</small><b>${esc2(it.name)}</b><span>S${it.size} · ${it.class ? esc2(it.class) + ' · ' : ''}${it.grade ? 'Grade ' + esc2(it.grade) : esc2(it.maker || '')}</span></div>`;
+    return `<div class="cmp"><div class="cmphead"><div class="cmpl"></div>${head(a, o.aTag || 'EQUIPPED')}${head(b, o.bTag || 'COMPARING')}<div></div></div>${rows}
+      <div class="cmpsum">${icon(o.icon || 'gear')}<b class="good">${better} better</b> · <b class="badc">${worse} worse</b>${o.note ? ' · ' + esc2(o.note) : ''}</div></div>`;
+  }
+  return {icon, ICONS, component, compare, armorTiles, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};
 })();
