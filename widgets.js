@@ -179,7 +179,7 @@ const HUD = (() => {
     const sp = g(I + 'speed') || 0, kmh = sp * 3.6, scale = (st && st.speed_max) || 1300;
     const qt = /TRAVELING/.test(g(V + 'quantum_travel.state') || '');
     const markers = st && st.speed_scm ? [{at: st.speed_scm / scale}] : [];
-    const speed = arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 210, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
+    const speed = arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 178, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
     const alt = g(I + 'altitude'), rad = g(I + 'radar_altitude'), vsi = g(I + 'vertical_speed_indicator');
     const h2 = g(I + 'hydrogen_fuel'), qf = g(I + 'quantum_fuel');
     const boost = g(I + 'boost.reserves'), gm = g(I + 'g_meter.current'), gp = g(I + 'g_meter.max');
@@ -191,18 +191,18 @@ const HUD = (() => {
         <div class="hudname"><b>${esc(g(V + 'name', '?'))}</b><span>${esc(g(V + 'manufacturer', ''))}</span></div>
         <div class="center">${speed}</div>
         ${st && st.speed_scm ? `<div class="subline">SCM ${num(st.speed_scm)} m/s · MAX ${num(st.speed_max)} m/s <span>(stock)</span></div>` : ''}
-        ${compass(g(I + 'heading'))}
-        <div class="hdgnum">${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0')}°</div>
-        <div class="ros">${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
       </div>
-      <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 250, powered: pwr})}
-        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}</div></div>
+      <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr})}
+        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div></div>
       <div class="hcol">
-        <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 150, segs: 30})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 150, segs: 30}) : arc({v: null, label: 'QT FUEL', size: 150, segs: 30, text: 'N/A'})}</div>
+        <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 118, segs: 30})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 118, segs: 30}) : arc({v: null, label: 'QT FUEL', size: 118, segs: 30, text: 'N/A'})}</div>
         <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
         ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined})}
         <div class="barrow"><span>G-FORCE</span><span>${num(gm, 1)} <small>peak ${num(gp, 1)}</small></span></div>
         ${bar({v: gm == null ? null : clamp(gm / 12), invert: true, warn: .5, crit: .8, peak: gp == null ? null : clamp(gp / 12)})}
+        ${compass(g(I + 'heading'))}
+        <div class="hdgnum">${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0')}°</div>
+        <div class="ros">${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
       </div></div>${statusTiles(c)}`;
   }
 
@@ -232,8 +232,8 @@ const HUD = (() => {
     if (st == null) return none('No quantum drive data');
     const s = stripEnum(st, 'QUANTUM_TRAVEL_STATE_'), dest = g(Q + 'destination.display_name'), eta = g(Q + 'eta_seconds'), rem = g(Q + 'remaining_distance_m');
     return `<div class="qrow">${tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s)}
-      ${arc({v: g(Q + 'spool_ratio'), text: Math.round((g(Q + 'spool_ratio') || 0) * 100), sub: '%', label: 'SPOOL', size: 130, segs: 28, force: 'cy'})}
-      ${arc({v: g(Q + 'calibration_ratio'), text: Math.round((g(Q + 'calibration_ratio') || 0) * 100), sub: '%', label: 'CALIBRATION', size: 130, segs: 28, force: 'cy'})}</div>
+      ${arc({v: g(Q + 'spool_ratio'), text: Math.round((g(Q + 'spool_ratio') || 0) * 100), sub: '%', label: 'SPOOL', size: 100, segs: 28, force: 'cy'})}
+      ${arc({v: g(Q + 'calibration_ratio'), text: Math.round((g(Q + 'calibration_ratio') || 0) * 100), sub: '%', label: 'CALIBRATION', size: 100, segs: 28, force: 'cy'})}</div>
       <div class="qinfo">${dest ? `<div><span>DESTINATION</span><b>${esc(dest)}</b></div>` : ''}${eta != null ? `<div><span>ETA</span><b>${dur(eta)}</b></div>` : ''}${rem != null ? `<div><span>REMAINING</span><b>${dist(rem)}</b></div>` : ''}</div>`;
   }
 
@@ -266,7 +266,7 @@ const HUD = (() => {
       rose += `<text class="card-pt" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" transform="rotate(${-rot} ${x.toFixed(1)} ${y.toFixed(1)})">${t}</text>`;
     }
     rose += '</g>';
-    const svg = `<svg class="rose" viewBox="0 0 200 200" width="200" height="200">
+    const svg = `<svg class="rose" viewBox="0 0 200 200" width="150" height="150">
       <circle class="noshield" cx="${cx}" cy="${cy}" r="${r - 26}"/>${rose}
       <path class="caret" d="M100 8l7 14h-14z"/>
       <path class="hullshape ok" d="M100 82l10 24-10-5-10 5z" style="stroke-width:1.5"/>

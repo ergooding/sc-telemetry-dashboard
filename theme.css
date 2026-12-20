@@ -212,3 +212,12 @@ tr.cx>td{background:rgba(56,232,255,.03)}
 .hier label{display:flex;flex-direction:column;gap:3px;font-size:10px;letter-spacing:1.8px;color:var(--dim);text-transform:uppercase}
 .hier select{background:#07131b;color:var(--fg);border:1px solid #17445a;padding:5px 8px;font:inherit;font-size:12px;letter-spacing:0;text-transform:none;min-width:170px}
 .hier button{padding:5px 12px}
+
+/* condensed flight layout */
+.hud+.tiles{margin-top:6px;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.hud+.tiles .tile{padding:5px 2px 4px}.hud+.tiles .ico{width:32px;height:32px}
+.hud .ros{margin-top:6px}.hud .hdgnum{font-size:16px;margin-top:0}
+.qrow .tile{width:84px}
+.card.w2 .tiles.small{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.locale{gap:10px}
+@media(max-width:700px){.card.w2{grid-column:1/-1}}

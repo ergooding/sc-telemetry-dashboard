@@ -11,7 +11,7 @@ header b{font-size:15px;letter-spacing:.5px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-right:6px}
 .dot.on{background:var(--ok)}.dot.stale{background:var(--warn)}
 main{padding:12px}
-.panel{display:none;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}.panel.active{display:grid}
+.card.w2{grid-column:span 2}.panel{display:none;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}.panel.active{display:grid}
 .card.mid{grid-column:1/-1;max-width:780px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .card h2{margin:0 0 8px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);font-weight:600}
@@ -99,12 +99,11 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 <main>
 <div class="panel" data-panel="flight">
   <section class="card hero" id="c-ship"></section>
-  <section class="card" id="c-locale"></section>
+  <section class="card w2" id="c-locale"></section>
 <section class="card" id="c-quantum"></section>
   <section class="card" id="c-ifcs"></section>
-  <section class="card" id="c-power"></section>
-  <section class="card" id="c-shields"></section>
   <section class="card" id="c-weapons"></section>
+  <section class="card w2" id="c-power"></section>
 </div>
 <div class="panel" data-panel="hangar">
   <section class="card hero" id="c-hangar"></section>
@@ -221,7 +220,6 @@ function render() {
   const nm = g('vehicle.state.name');
   card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
   card('c-power', 'Power & warnings', HUD.power(hc));
-  card('c-shields', 'Shields & hull', HUD.shields(hc));
 
   // ---- IFCS
   const F = 'vehicle.state.flight.settings.';
