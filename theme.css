@@ -323,3 +323,14 @@ button.stile2{font:inherit;cursor:pointer}.stile2 .ico{width:34px;height:34px}.s
 
 .hview{display:flex;gap:6px;margin:0 0 10px}.hview button{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;background:rgba(10,28,40,.9);border:1px solid #17445a;color:var(--dim);cursor:pointer;text-transform:uppercase;letter-spacing:1.5px;font-size:11px}
 .hview button .ico{width:16px;height:16px}.hview button.on{color:var(--acc);border-color:var(--acc);background:rgba(56,232,255,.12)}
+
+/* planner icon view: offense | defense & systems columns, labelled rows */
+.pcols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start;margin-top:6px}
+@media(max-width:1000px){.pcols{grid-template-columns:1fr}}
+.pcard{border:1px solid #0f3140;background:rgba(5,14,21,.55);padding:2px 10px 10px;margin-bottom:12px}
+.pcard .pgh{margin-top:8px}
+.prow{margin-top:8px}.plab{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim)}.plab .ico{width:14px;height:14px}
+.pcols .ptiles{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+#wtip .cdet,#wtip .hcomp{margin-top:4px}
+#wtip .tcls{margin:2px 0 6px;display:flex;align-items:center;gap:6px;color:var(--dim)}
+.hview button{white-space:nowrap}

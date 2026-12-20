@@ -231,6 +231,7 @@ async function loadQref() {
 }
 
 // ---- weapon icons / friendly data
+let PTIPS = {};  // tooltips for the planner's icon view
 let FGRP = {sig: '', g: {}};  // fire groups learned this session: preset index -> {name, set of weapon indexes}
 let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
 const MAKERS = {BEHR: 'Behring', KLWE: 'Klaus & Werner', GATS: 'Gallenson Tactical', GLSN: 'Gallenson Tactical', APAR: 'Apocalypse Arms', HRST: 'Hurston Dynamics', KRIG: 'Kruger Intergalactic', MXOX: 'MaxOx', AMRS: 'Amon & Reese', VNCL: 'Vanduul', BANU: 'Banu', ESPR: 'Esperia', TALN: 'Talon', PRAR: 'Preacher Armament', JOKR: 'Joker Engineering', ACOM: 'Aciedo', RSI: 'RSI', CRUS: 'Crusader', DRAK: 'Drake', MISC: 'MISC', ANVL: 'Anvil', ORIG: 'Origin', AEGS: 'Aegis'};
@@ -272,7 +273,7 @@ let TIPID = '';
 document.addEventListener('mouseover', e => {
   const t = e.target.closest && e.target.closest('[data-tip]'), tip = $('wtip');
   if (!t) { tip.style.display = 'none'; TIPID = ''; return; }
-  const html = WTIPS[t.dataset.tip] || '';
+  const html = WTIPS[t.dataset.tip] || PTIPS[t.dataset.tip] || '';
   if (TIPID === t.dataset.tip && tip.style.display === 'block') { if (tip.dataset.h !== html) { tip.innerHTML = html; tip.dataset.h = html; } return; }  // same icon: never re-measure or move
   TIPID = t.dataset.tip; tip.innerHTML = html; tip.dataset.h = html;
   tip.style.left = '0px'; tip.style.top = '0px'; tip.style.display = 'block';
@@ -908,27 +909,33 @@ function renderPlannerIcons(mode) {
       `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
   }
-  const section = (title, ic, tiles, detail) => `<h3 class="pgh">${HUD.icon(ic)}${title}</h3><div class="tiles ptiles">${tiles}</div>${detail || ''}`;
-  let out = '';
-  // weapons, one section per gun group so turrets read together
-  const groups = []; for (const sp of PL.spots) { let g = groups.find(x => x.k === sp.group); if (!g) groups.push(g = {k: sp.group, spots: []}); g.spots.push(sp); }
-  let wt = '', wdet = '';
-  for (const sp of PL.spots) {
-    const cls = pick(sp), it = catItem(cls), chg = cls !== sp.stock, info = weaponInfo(cls);
-    wt += pTile(sp.port_id, info.type, it ? it.name : sp.stock_name || info.short, `S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max} · ${it ? num(it.dps) + ' dps' : '—'}`, {chg, locked: !sp.editable, title: tidy(sp.group) + ' · ' + tidy(sp.label)});
-    if (PSEL === sp.port_id) wdet = slotDetail(sp, false);
-  }
-  out += section('Weapons', 'crosshair', wt, wdet);
-  for (const kind of Object.keys(CKIND)) {
-    const rows = (PL.components || []).filter(c => c.type === kind); if (!rows.length) continue;
-    let ct = '', cdet = '';
-    for (const c of rows) {
-      const cls = pick(c), it = catItem(cls), chg = cls !== c.stock;
-      ct += pTile(c.port_id, KICON[kind], it ? it.name : c.stock_name || '—', it ? `${esc(it.class || '')}${it.grade ? ' · ' + esc(it.grade) : ''}` : 'S' + c.max, {chg, locked: !c.editable, title: tidy(c.label)});
-      if (PSEL === c.port_id) cdet = slotDetail(c, true, kind);
-    }
-    out += section(CKIND[kind].label, KICON[kind], ct, cdet);
-  }
+  PTIPS = {};
+  const tipFor = (sp, isComp, kind) => {
+    const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock), chg = cls !== sp.stock, id = 'p' + Object.keys(PTIPS).length;
+    const where = `<p class="gline">${esc(tidy(sp.group || kind || ''))} · ${esc(tidy(sp.label))} · S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}${sp.editable ? '' : ' · fixed'}<br>${chg ? 'Planned change from stock: ' + esc(st ? st.name : sp.stock_name || sp.stock) : 'Stock part'}${sp.editable ? ' · click to change' : ''}</p>`;
+    if (!it) PTIPS[id] = `<h4>${esc(sp.stock_name || sp.stock || 'Unknown')}</h4><p>No catalogue data yet.</p>${where}`;
+    else if (isComp) { const K = CKIND[kind], col = K.cols[0], v = it.s && it.s[col[0]], sv = st && st.s && st.s[col[0]]; PTIPS[id] = `<h4>${esc(it.name)}</h4><div class="tcls">S${it.size} ${cbadge(it)}</div><dl>${(it.details || []).slice(0, 9).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>${chg && v != null && sv != null ? `<p class="gline">vs stock ${esc(col[1])}: ${delta(v, sv) || 'same'}</p>` : ''}${where}`; }
+    else { const info = weaponInfo(cls); info.it = it; info.short = it.name; PTIPS[id] = wtip(cls, info, [], '') + (chg && st ? `<p class="gline">vs stock: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
+    return id;
+  };
+  const slotTile = (sp, isComp, kind) => {
+    const cls = pick(sp), it = catItem(cls), chg = cls !== sp.stock, info = isComp ? null : weaponInfo(cls);
+    const sub = isComp ? (it ? `${esc(it.class || '')}${it.grade ? ' · ' + esc(it.grade) : ''}` : 'S' + sp.max) : `S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max} · ${it ? num(it.dps) + ' dps' : '—'}`;
+    return `<button class="tile ptile ${!sp.editable ? 'off' : chg ? 'warn' : 'cy'}${PSEL === sp.port_id ? ' sel' : ''}" data-tip="${tipFor(sp, isComp, kind)}" onclick="pSel('${sp.port_id}')">${chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(isComp ? KICON[kind] : info.type)}<b>${esc(it ? it.name : sp.stock_name || '—')}</b><small>${sub}</small></button>`;
+  };
+  // a row of tiles with an optional label; the open slot's detail panel appears right under the row
+  const prow = (label, ic, items) => {
+    if (!items.length) return '';
+    const open = items.find(x => x.sp.port_id === PSEL);
+    return `<div class="prow">${label ? `<div class="plab">${ic ? HUD.icon(ic) : ''}${esc(label)}</div>` : ''}<div class="tiles ptiles">${items.map(x => slotTile(x.sp, x.comp, x.kind)).join('')}</div>${open ? slotDetail(open.sp, open.comp, open.kind) : ''}</div>`;
+  };
+  const wItems = PL.spots.map(sp => ({sp, comp: false}));
+  const turretRows = [], pilot = [];
+  for (const x of wItems) { if (/turret/i.test(x.sp.group || '') || /turret/i.test(x.sp.mount || '') && !/weaponslot/i.test(x.sp.group || '')) { let r = turretRows.find(t => t.k === x.sp.group); if (!r) turretRows.push(r = {k: x.sp.group, items: []}); r.items.push(x); } else pilot.push(x); }
+  const cItems = kinds => (PL.components || []).filter(c => kinds.includes(c.type)).map(sp => ({sp, comp: true, kind: sp.type}));
+  const offense = `<div class="pcard"><h3 class="pgh">${HUD.icon('crosshair')}Weapons</h3>${prow(pilot.length ? 'Pilot guns' : '', 'cannon', pilot)}${turretRows.map(r => prow(tidy(r.k), 'gatling', r.items)).join('')}</div>`;
+  const sysCard = (title, ic, kinds) => { const it = cItems(kinds); if (!it.length) return ''; const subs = kinds.map(k => ({k, items: it.filter(x => x.kind === k)})).filter(x => x.items.length); return `<div class="pcard"><h3 class="pgh">${HUD.icon(ic)}${title}</h3>${subs.map(x => prow(subs.length > 1 ? CKIND[x.k].label : '', KICON[x.k], x.items)).join('')}</div>`; };
+  const out = `<div class="pcols"><div class="pcol">${offense}</div><div class="pcol">${sysCard('Defense', 'shield', ['Shield'])}${sysCard('Power &amp; cooling', 'bolt', ['PowerPlant', 'Cooler'])}${sysCard('Propulsion &amp; sensors', 'qd', ['QuantumDrive', 'Radar'])}</div></div>`;
   const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
   const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} guns <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
