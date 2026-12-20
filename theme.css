@@ -334,3 +334,13 @@ button.stile2{font:inherit;cursor:pointer}.stile2 .ico{width:34px;height:34px}.s
 #wtip .cdet,#wtip .hcomp{margin-top:4px}
 #wtip .tcls{margin:2px 0 6px;display:flex;align-items:center;gap:6px;color:var(--dim)}
 .hview button{white-space:nowrap}
+
+/* hangar <-> shops */
+.offers{margin-top:10px;border-top:1px solid #0f3140;padding-top:6px}.offers h4,.shoplist h4{margin:6px 0 4px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);font-weight:500}.offers h4 small{letter-spacing:.5px;text-transform:none;margin-left:6px}
+.offer,.slrow{display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid rgba(15,49,64,.6);font-size:12px}
+.offer>b{min-width:78px;color:var(--acc)}.offer>span,.slrow>span{flex:1}.offer small,.slrow small{color:var(--dim)}
+.offer button,.slrow button,button.plan{padding:2px 9px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid #17445a;background:rgba(10,28,40,.9);color:var(--acc);cursor:pointer}
+.slrow .ico{width:22px;height:22px;color:var(--acc)}.slrow>b{min-width:170px}
+.shoplist{margin-top:10px}.shoplist .pgh small{margin-left:8px}
+.fit{display:inline-block;margin-left:8px;padding:0 6px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid #157a4a;color:var(--ok)}.fit.done{border-color:var(--acc);color:var(--acc)}
+button.plan{margin-left:6px}

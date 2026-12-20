@@ -502,6 +502,9 @@ def make_handler(store, port):
                     self._json({"state": "disabled"})
                 else:
                     self._json(store.uex.view(location_names(store.state), q.get("place") or None))
+            elif u.path == "/api/shops/find":
+                names = [n for n in (q.get("names") or "").split("|") if n][:40]
+                self._json(store.uex.find(names) if store.uex is not None else {})
             elif u.path == "/api/status":
                 self._json({**store.status, "control": store.control_enabled,
                             "armed": time.time() < store.armed_until})

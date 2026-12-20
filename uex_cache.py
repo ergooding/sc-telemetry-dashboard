@@ -297,6 +297,29 @@ class UexCache:
         shops.sort(key=lambda s: s["name"])
         return shops
 
+    def find(self, names, limit=30):
+        """Where can each named item be bought? Local lookup only (no UEX requests). {name: [offers cheapest first]}."""
+        ix = self._idx()
+        want = {norm(n): n for n in names if n}
+        out = {n: [] for n in want.values()}
+        for tid, rows in ix["by_term"].items():
+            t = ix["terms"].get(tid)
+            pl = t and self._place(t)
+            if not pl:
+                continue
+            for r in rows:
+                n = norm(r.get("item_name") or "")
+                price = r.get("price_buy") or 0
+                if n in want and price > 0:
+                    out[want[n]].append({"place": pl, "system": t.get("star_system_name") or "?",
+                                         "body": t.get("moon_name") or t.get("planet_name") or t.get("orbit_name") or "",
+                                         "shop": (t.get("fullname") or t.get("name") or str(tid)).split(" - ")[0].strip(),
+                                         "buy": price, "t": r.get("date_modified")})
+        for n in out:
+            out[n].sort(key=lambda o: o["buy"])
+            out[n] = out[n][:limit]
+        return out
+
     def view(self, hierarchy, place_override=None):
         f = self.meta.get("fetched", {})
         base = {"fetched": f.get("prices"), "requests_total": self.requests_total, "error": self.last_error}

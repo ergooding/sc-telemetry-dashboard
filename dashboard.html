@@ -742,11 +742,16 @@ function renderShops() {
   if (!d.place) { el.innerHTML = head() + meta + `<div class="empty">No shop terminals matched where you are. Pick a place:</div>${picker}`; return; }
   const q = (hold ?? SHQ).toLowerCase(); SHQ = q;
   const fmt = v => v ? num(v) : '—';
+  const fitBadge = name => {
+    const f = fitFor(name); if (!f) return '';
+    const done = f.slots.some(sp => pick(sp) === f.it.class_name), stock = f.slots.some(sp => sp.stock === f.it.class_name);
+    return ` <span class="fit${done ? ' done' : ''}" title="${esc(tidy(f.slots[0].label))}${f.slots.length > 1 ? ' and ' + (f.slots.length - 1) + ' more' : ''}">${stock ? 'stock on ' : done ? '✓ planned on ' : 'fits '}${esc((PL && PL.name) || 'your ship')}</span>${done || stock ? '' : `<button class="plan" onclick="planItem('${f.it.class_name}')">＋ plan</button>`}`;
+  };
   const rowsFor = (its, kind, hasSell) => its.map(i => {
-    if (!kind) return `<tr><td>${esc(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
+    if (!kind) return `<tr><td>${esc(i.name)}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
     const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
     const info = it ? `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}` : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
-    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
+    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
   }).join('');
   const shopTable = (its, k, hasSell) => `<table class="shtab"><tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>${rowsFor(its, shKind(k), hasSell)}</table>`;
   const prices = its => { const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0)); return isFinite(lo) && hi ? (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''; };
@@ -860,6 +865,58 @@ function totals(useStock) {
 const delta = (a, b) => { const d = a - b; return Math.abs(d) < 0.5 ? '' : `<span class="${d > 0 ? 'good' : 'badc'}">${d > 0 ? '+' : ''}${num(d)}</span>`; };
 let PSEL = '';
 const KICON = {Shield: 'shield', PowerPlant: 'bolt', Cooler: 'snow', QuantumDrive: 'qd', Radar: 'radar'};
+// ---- Hangar <-> Shops: where to buy a part, a shopping list for planned changes, and "plan this" from a shop row
+let OFFERS = {}, OFFASK = new Set();
+async function loadOffers(names) {
+  const need = [...new Set(names)].filter(n => n && !(n.toLowerCase() in OFFERS) && !OFFASK.has(n)); if (!need.length) return;
+  need.forEach(n => OFFASK.add(n));
+  try { const j = await (await fetch('/api/shops/find?names=' + encodeURIComponent(need.join('|')))).json(); for (const n of need) OFFERS[n.toLowerCase()] = j[n] || []; }
+  catch (e) { need.forEach(n => OFFASK.delete(n)); return; }
+  renderPlanner();
+}
+const offersOf = n => OFFERS[(n || '').toLowerCase()];
+const jsq = v => esc(JSON.stringify(v)).replace(/'/g, '&#39;');
+function goShop(place, item) { SHPLACE = place; SHQ = (item || '').toLowerCase(); SHSHOP = ''; SHCAT = ''; SHKEY = ''; const i = $('shq'); if (i) i.value = item || ''; selectTab('shops'); pollShops(); }
+const offerRow = (o, item) => `<div class="offer"><b>${num(o.buy)}</b><small> aUEC</small><span>${esc(o.place)}<small> · ${esc(o.system)}${o.body ? ' · ' + esc(o.body) : ''} · ${esc(o.shop)}</small></span><button onclick="goShop(${jsq(o.place)},${jsq(item)})">show in Shops</button></div>`;
+function offersHtml(it) {
+  if (!it) return '';
+  loadOffers([it.name]); const o = offersOf(it.name);
+  if (!o) return '<div class="offers"><h4>Where to buy</h4><div class="empty">Looking…</div></div>';
+  return `<div class="offers"><h4>Where to buy <small>cheapest first · community prices</small></h4>${o.length ? o.slice(0, 4).map(x => offerRow(x, it.name)).join('') : '<div class="empty">Not sold at any shop in the UEX data (may be loot-only, or the name differs).</div>'}</div>`;
+}
+function plannedChanges() {
+  if (!PL || PL.state !== 'ok') return [];
+  return PL.spots.concat(PL.components || []).filter(sp => sp.editable && PICKS[sp.port_id] && PICKS[sp.port_id] !== sp.stock).map(sp => ({sp, it: catItem(PICKS[sp.port_id])})).filter(x => x.it);
+}
+function shoppingList() {
+  const ch = plannedChanges(); if (!ch.length) return '';
+  const byName = new Map(); for (const x of ch) { const e = byName.get(x.it.name) || {it: x.it, n: 0}; e.n++; byName.set(x.it.name, e); }
+  const rows = [...byName.values()]; loadOffers(rows.map(r => r.it.name));
+  const ready = rows.every(r => offersOf(r.it.name));
+  let total = 0, list = rows.map(r => { const o = (offersOf(r.it.name) || [])[0]; if (o) total += o.buy * r.n; return `<div class="slrow">${HUD.icon(r.it.kind && KICON[r.it.kind] ? KICON[r.it.kind] : weaponInfo(r.it.class_name).type)}<b>${esc(r.it.name)}${r.n > 1 ? ' ×' + r.n : ''}</b>${o ? `<span><b>${num(o.buy * r.n)}</b><small> aUEC · cheapest at ${esc(o.place)}</small></span><button onclick="goShop(${jsq(o.place)},${jsq(r.it.name)})">show</button>` : `<span class="dim">${ready ? 'not sold in UEX data' : 'looking…'}</span>`}</div>`; }).join('');
+  let stops = '';
+  if (ready) {
+    const per = new Map();
+    for (const r of rows) for (const o of offersOf(r.it.name) || []) { const e = per.get(o.place) || {place: o.place, sys: o.system, got: new Map()}; if (!e.got.has(r.it.name)) e.got.set(r.it.name, o.buy * r.n); per.set(o.place, e); }
+    const best = [...per.values()].map(e => ({...e, n: e.got.size, sum: [...e.got.values()].reduce((a, b) => a + b, 0)})).sort((a, b) => b.n - a.n || a.sum - b.sum).slice(0, 3);
+    if (rows.length > 1 && best.length) stops = `<h4>Best single stops</h4>${best.map(b => `<div class="offer"><b>${b.n} of ${rows.length}</b><span>${esc(b.place)}<small> · ${esc(b.sys)} · ${num(b.sum)} aUEC${b.n < rows.length ? ' for those' : ''}</small></span><button onclick="goShop(${jsq(b.place)},'')">open</button></div>`).join('')}`;
+  }
+  return `<div class="pcard shoplist"><h3 class="pgh">${HUD.icon('cash')}Shopping list<small>${rows.length} part${rows.length === 1 ? '' : 's'} · ${total ? num(total) + ' aUEC at cheapest' : '—'}</small></h3>${list}${stops}</div>`;
+}
+function fitFor(name) {
+  if (!PL || PL.state !== 'ok') return null;
+  const lc = String(name).toLowerCase(); let it = null;
+  for (const z in WCAT) it = it || ((WCAT[z] || {}).items || []).find(i => i.name.toLowerCase() === lc);
+  for (const k in CCAT) it = it || ((CCAT[k] || {}).items || []).find(i => i.name.toLowerCase() === lc);
+  if (!it) return null;
+  const slots = CKIND[it.kind] ? (PL.components || []).filter(c => c.type === it.kind && c.editable && it.size >= c.min && it.size <= c.max) : PL.spots.filter(sp => sp.editable && it.size >= sp.min && it.size <= sp.max);
+  return slots.length ? {it, slots} : null;
+}
+function planItem(cls) {
+  const it = catItem(cls); const f = it && fitFor(it.name); if (!f) return;
+  const slot = f.slots.find(sp => pick(sp) !== cls); if (!slot) return;
+  PICKS[slot.port_id] = cls; ctxToast(`Planned ${it.name} in ${tidy(slot.label)} on ${PL.name || SEL}`); renderPlanner(); renderShops();
+}
 function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
@@ -886,7 +943,7 @@ function slotDetail(sp, isComp, kind) {
     body = `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('range', 'range', ' m')}${c('price', 'price')}</div>`;
   }
   return `<div class="pdet"><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
-    <div class="psel">${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button>` : ''}</div>${body}</div>`;
+    <div class="psel">${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button>` : ''}</div>${body}${offersHtml(it)}</div>`;
 }
 function renderPlannerIcons(mode) {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
@@ -906,7 +963,7 @@ function renderPlannerIcons(mode) {
   if (mode === 'summary') {
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
       (observed.length ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') + summary +
-      `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
+      shoppingList() + `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
   }
   PTIPS = {};
