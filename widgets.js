@@ -197,16 +197,19 @@ const HUD = (() => {
       </div>
       <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr})}
         <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div></div>
-      <div class="hcol">
-        <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 118, segs: 30})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 118, segs: 30}) : arc({v: null, label: 'QT FUEL', size: 118, segs: 30, text: 'N/A'})}</div>
-        <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
-        ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined})}
-        <div class="barrow"><span>G-FORCE</span><span>${num(gm, 1)} <small>peak ${num(gp, 1)}</small></span></div>
-        ${bar({v: gm == null ? null : clamp(gm / 12), invert: true, warn: .5, crit: .8, peak: gp == null ? null : clamp(gp / 12)})}
+      <div class="hcol rcol">
+        <div class="rtop">
+          <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
+          <div class="rbars">
+            <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
+            ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined, h: 9})}
+            <div class="barrow"><span>G-FORCE</span><span>${num(gm, 1)} <small>peak ${num(gp, 1)}</small></span></div>
+            ${bar({v: gm == null ? null : clamp(gm / 12), invert: true, warn: .5, crit: .8, peak: gp == null ? null : clamp(gp / 12), h: 9})}
+          </div>
+        </div>
         ${compass(g(I + 'heading'))}
-        <div class="hdgnum">${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0')}°</div>
-        <div class="ros">${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
-      </div></div>${statusTiles(c)}${qtstrip(c)}`;
+        <div class="ros"><div class="ro"><span>HDG</span><b>${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0') + '°'}</b></div>${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
+      </div></div><div class="tilerow">${statusTiles(c)}<div class="ctr">${c.contract || ''}</div></div>${qtstrip(c)}`;
   }
 
   /** Quantum strip inside the ship card: drive state, trip progress and the speed curve for the current/last trip. */
@@ -347,14 +350,14 @@ const HUD = (() => {
     ].filter(Boolean).join('');
     const cs = g('actor.state.crime_stat') || 0;
     return `<div class="foot">
-      <div class="fl"><div class="hudname"><b>${esc(g('actor.state.player_name') || 'Operator')}</b><span>${esc(en(g('actor.state.locomotion')).toLowerCase())}</span></div>
+      <div class="fl"><div class="hudname"><b class="pii">${esc(g('actor.state.player_name') || 'Operator')}</b><span>${esc(en(g('actor.state.locomotion')).toLowerCase())}</span></div>
         <div class="rings">${dial(hp, 'HEALTH')}${dial(ox, 'OXYGEN')}</div>
         <div class="barrow"><span>HEART RATE</span><span>${bpm == null ? '—' : Math.round(bpm) + ' bpm'}</span></div>${ecg}</div>
       <div class="fr">
         <div class="barrow"><span>HUNGER</span><span>${hu == null ? '—' : Math.round(hu * 100) + '%'}</span></div>${bar({v: hu, warn: .4, crit: .2})}
         <div class="barrow"><span>THIRST</span><span>${th == null ? '—' : Math.round(th * 100) + '%'}</span></div>${bar({v: th, warn: .4, crit: .2})}
         <div class="ros" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">
-          <div class="ro"><span>UEC</span><b>${num(g('actor.state.uec_balance'))}</b></div>
+          <div class="ro"><span>UEC</span><b class="pii">${num(g('actor.state.uec_balance'))}</b></div>
           <div class="ro"><span>CRIMESTAT</span><b class="${cs ? 'badc' : 'good'}">${cs}</b></div>
           <div class="ro"><span>INTOX</span><b>${g(Vt + 'intoxication_level') ?? '—'}</b></div></div>
       </div></div>

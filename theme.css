@@ -254,3 +254,18 @@ tr.cx>td{background:rgba(56,232,255,.03)}
 .pw.bad{color:var(--bad);border-color:#7a2430;background:rgba(80,10,20,.25)}.pw.bad span{color:var(--bad)}
 .lamps.mini{margin-top:5px;gap:4px;grid-template-columns:repeat(5,1fr)}.lamps.mini .lamp{padding:3px 0;font-size:9px;letter-spacing:1px}.lamps.mini .lamp i{width:7px;height:7px}
 .pw{font-size:8.5px;letter-spacing:.2px;gap:4px;padding:3px 4px}.pw .ico{width:18px;height:18px}
+
+/* ?privacy=1 blurs the player name and balance (for screenshots and streaming) */
+body.privacy .pii{filter:blur(7px)}
+
+/* compact right column of the ship hero + contract box */
+.rtop{display:flex;align-items:center;gap:10px}.rtop .pair{flex:none;gap:0}.rbars{flex:1;min-width:0}.rbars .barrow{margin:2px 0 2px}
+.rcol .ros{grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}.rcol .ro{padding:2px 6px}.rcol .ro b{font-size:14px}
+.rcol .hdgnum{display:none}
+.tilerow{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,34%);gap:14px;align-items:stretch}
+.tilerow>.tiles{align-self:start}
+.ctr{border:1px solid #14586d;background:rgba(5,14,21,.85);padding:6px 10px;margin-top:6px;min-width:0}
+.ctr h3{margin:0 0 3px;font-size:10px;letter-spacing:2px;color:var(--dim);font-weight:500}
+.ctr .ctitle{font-weight:700;font-size:14px;line-height:1.2}.ctr .cgiver{color:var(--dim);font-size:11px;margin-bottom:4px}
+.ctr .cobj{font-size:12px;margin-bottom:4px}.ctr .cmeta2{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:3px}
+@media(max-width:1000px){.tilerow{grid-template-columns:1fr}}

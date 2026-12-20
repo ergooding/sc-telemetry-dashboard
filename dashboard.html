@@ -292,7 +292,14 @@ function render() {
 
   const inVeh = has('vehicle.');
   trackQT(); loadQref();
-  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF};
+  const CT = 'actor.state.tracked_contract.', cEnds = g(CT + 'details.ends_at_unix_ms'), cNow = g('header.game_time_unix_ms'), cTot = g(CT + 'details.objectives_total') || 0, cDone = g(CT + 'details.objectives_completed') || 0;
+  const contract = g(CT + 'revision') == null ? '<h3>Contract</h3><div class="empty">No contract tracked</div>'
+    : g(CT + 'details.title') == null ? '<h3>Contract</h3><div class="empty">Waiting for contract details…</div>'
+    : `<h3>Contract</h3><div class="ctitle">${esc(g(CT + 'details.title'))}</div><div class="cgiver">${esc(g(CT + 'details.giver_name') || '')}</div>
+       ${g(CT + 'details.current_objective.text') ? `<div class="cobj">▸ ${esc(g(CT + 'details.current_objective.text'))}</div>` : ''}
+       <div class="cmeta2"><span>${cDone} / ${cTot} objectives</span>${cEnds != null && cNow != null ? `<span class="${cEnds - cNow < 300000 ? 'badc' : ''}">${dur((cEnds - cNow) / 1000)} left</span>` : ''}</div>
+       ${cTot ? HUD.bar({v: cDone / cTot, segs: 24, h: 6, force: 'ok'}) : ''}`;
+  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract};
   const nm = g('vehicle.state.name');
   card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
   const PWR = HUD.power(hc);
@@ -574,6 +581,7 @@ pollSpecs();
 const TABS = [
   {id: 'flight', label: 'Flight'}, {id: 'hangar', label: 'Hangar'}, {id: 'shops', label: 'Shops'},
   {id: 'pilot', label: 'Pilot'}, {id: 'mission', label: 'Mission'}, {id: 'controls', label: 'Controls'}, {id: 'data', label: 'Log & data'}, {id: 'settings', label: 'Settings'}];
+if (/[?&]privacy=1/.test(location.search)) document.body.classList.add('privacy');
 const store = {get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
 const HAD_PREF = !!(location.hash.slice(1) || store.get('tab'));
 let ACTIVE = (location.hash.slice(1) || store.get('tab') || 'flight'), CTX = null, AUTO = store.get('follow') !== '0';
