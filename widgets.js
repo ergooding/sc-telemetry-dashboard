@@ -63,9 +63,10 @@ const HUD = (() => {
 
   // ------------------------------------------------------------------ shield / ship schematic
   const HULL = 'M100 24 L117 68 L151 94 L180 140 L152 134 L128 124 L118 152 L100 160 L82 152 L72 124 L48 134 L20 140 L49 94 L83 68 Z';
-  function shieldShip({faces, hull, size = 240, powered = true}) {
+  function shieldShip({faces, hull, size = 240, powered = true, tip = ''}) {
     const cx = 110, cy = 108, r = 88;
-    let s = `<svg class="ship" viewBox="0 0 220 236" width="${size}" height="${size * 236 / 220}">`;
+    const fmax = Math.max(...faces), fmin = Math.min(...faces), weak = faces.length > 1 && fmax - fmin > .1 ? faces.indexOf(fmin) : -1;
+    let s = `<svg class="ship" viewBox="0 0 220 236" width="${size}" height="${size * 236 / 220}"${tip ? ` data-tip="${tip}"` : ''}>`;
     const n = faces.length;
     const sectors = n === 4 ? [[-45, 45, 'FRONT'], [135, 225, 'BACK'], [225, 315, 'LEFT'], [45, 135, 'RIGHT']]
       : n === 2 ? [[-90, 90, 'FRONT'], [90, 270, 'BACK']] : n === 1 ? [[-180, 180, 'SHIELD']] : [];
@@ -73,10 +74,10 @@ const HUD = (() => {
       const f = faces[i], t = tone(f, .5, .25), segs = n === 1 ? 24 : 7;
       for (let k = 0; k < segs; k++) {
         const b0 = a0 + (a1 - a0) * k / segs + .8, b1 = a0 + (a1 - a0) * (k + 1) / segs - .8;
-        s += `<path class="seg wide${f != null && (k + .5) / segs <= f ? ' on ' + t : ''}${powered ? '' : ' dead'}" d="${arcD(cx, cy, r, b0, b1)}"/>`;
+        s += `<path class="seg wide${i === weak ? ' weakf' : ''}${f != null && (k + .5) / segs <= f ? ' on ' + t : ''}${powered ? '' : ' dead'}" d="${arcD(cx, cy, r, b0, b1)}"/>`;
       }
       const m = (a0 + a1) / 2, [lx, ly] = polar(cx, cy, r + 15, n === 1 ? 180 : m);
-      s += `<text class="fpct ${t}" x="${lx.toFixed(0)}" y="${(ly + 3).toFixed(0)}">${f == null ? '' : Math.round(f * 100)}</text>`;
+      s += `<text class="fpct ${t}${i === weak ? ' weakf' : ''}" x="${lx.toFixed(0)}" y="${(ly + 3).toFixed(0)}">${f == null ? '' : Math.round(f * 100)}</text>`;
     });
     if (!n) s += `<circle class="noshield" cx="${cx}" cy="${cy}" r="${r}"/>`;
     const ht = tone(hull, .6, .3);
@@ -169,6 +170,7 @@ const HUD = (() => {
       const s = stripEnum(q, 'QUANTUM_TRAVEL_STATE_');
       t.push(tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s));
     }
+    if (c.SESX && c.SESX.ses.fly > 30) { const f = c.SESX.ses.fly, h = Math.floor(f / 3600), m = Math.floor(f % 3600 / 60); t.push(`<div class="tile cy" data-tip="ses" ondblclick="sesReset()">${icon('clock')}<b>SESSION</b><small>${h ? h + 'h' + String(m).padStart(2, '0') : m + 'm'}${c.SESX.ses.hits ? ' · ' + c.SESX.ses.hits + ' hits' : ''}</small></div>`); }
     return `<div class="tiles">${t.join('')}</div>`;
   }
 
@@ -195,11 +197,11 @@ const HUD = (() => {
         <div class="center">${speed}</div>
         ${st && st.speed_scm ? `<div class="subline">SCM ${num(st.speed_scm)} m/s · MAX ${num(st.speed_max)} m/s <span>(stock)</span></div>` : ''}
       </div>
-      <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr})}
+      <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr, tip: 'shd'})}
         <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div>${SP && SP.state === 'ok' && SP.armor ? `<div class="subline">ARMOUR ${compact(SP.armor.armor_hp)} HP${DMGT.map(([k, l]) => SP.armor.takes && SP.armor.takes[k] != null && Math.abs(SP.armor.takes[k] - 1) > .01 ? ' · ' + l.slice(0, 4).toLowerCase() + ' ' + (SP.armor.takes[k] < 1 ? '−' : '+') + Math.abs(Math.round((1 - SP.armor.takes[k]) * 100)) + '%' : '').join('')}</div>` : ''}${annun(c)}</div>
       <div class="hcol rcol">
         <div class="rtop">
-          <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
+          <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL' + (c.SESX && c.SESX.eta.h2 ? ' · ~' + c.SESX.mins(c.SESX.eta.h2.secs) : ''), size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL' + (c.SESX && c.SESX.eta.qf ? ' · ~' + c.SESX.mins(c.SESX.eta.qf.secs) : ''), size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
           <div class="rbars">
             <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
             ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined, h: 9})}
@@ -264,7 +266,7 @@ const HUD = (() => {
     const { g } = c;
     if (!c.has(V + 'annunciators.')) return '';
     const A = V + 'annunciators.', an = [['pwr', 'PWR'], ['wpn', 'WPN'], ['thr', 'THR'], ['shld', 'SHLD'], ['cool', 'COOL'], ['qdrv', 'QDRV'], ['radr', 'RADR'], ['prox', 'PROX'], ['hit', 'HIT'], ['misl', 'MISL']];
-    const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); return `<div class="lamp ${s}" title="${l}: ${s || 'n/a'}"><i></i>${l}</div>`; }).join('');
+    const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); const hb = k === 'hit' && c.SESX && c.SESX.hits ? `<em class="hitb${c.SESX.hitRecent ? ' hot' : ''}" data-tip="hit">×${c.SESX.hits}</em>` : ''; return `<div class="lamp ${s}" title="${l}: ${s || 'n/a'}"><i></i>${l}${hb}</div>`; }).join('');
     return `<div class="lamps mini hero-lamps">${lamps}</div>`;
   }
 
@@ -347,6 +349,7 @@ const HUD = (() => {
     const bpm = g(Vt + 'heart_rate'), dur = bpm ? (60 / bpm).toFixed(2) : 1;
     const ecg = `<svg class="ecg" viewBox="0 0 200 40" width="100%" height="40" preserveAspectRatio="none"><path class="ecgline" style="animation-duration:${dur}s" d="M0 22h30l5-3 5 3h10l4 4 5-20 5 30 4-14h12l6-4 6 4h25l5-3 5 3h30l5-3 5 3h14"/></svg>`;
     const grav = g(Vt + 'gravity'), pres = g(Vt + 'pressure'), tmp = g(E + 'external_temperature'), rad = g(E + 'ambient_radiation_rate'), br = g(E + 'breathable_atmosphere');
+    let tiles2 = '';
     const tiles = [
       br != null && tile(br ? 'ok' : 'bad', svg('atmo'), 'ATMOSPHERE', br ? 'BREATHABLE' : 'NOT BREATHABLE'),
       pres != null && tile(pres < .3 ? 'bad' : pres > 3 ? 'warn' : 'cy', svg('atmo'), 'PRESSURE', num(pres, 2) + ' atm'),
@@ -355,20 +358,24 @@ const HUD = (() => {
       rad != null && tile(rad > 0 ? 'warn' : 'cy', svg('rad'), 'RADIATION', rad > 0 ? num(rad, 3) : 'NONE'),
       g(Vt + 'body_temperature.current') != null && tile('cy', svg('thermo'), 'BODY', num(g(Vt + 'body_temperature.current'), 1) + ' °C'),
     ].filter(Boolean).join('');
+    const SX_ = c.SESX || {eta: {}}, eh = SX_.eta.hu, et = SX_.eta.th, lab = (l, v, e) => `<span>${l}</span><span>${v == null ? '—' : Math.round(v * 100) + '%'}${e && v < .5 ? ` <small>~${SX_.mins(e.secs)} to critical</small>` : ''}</span>`;
+    const safe = br === true && pres != null && pres >= .5 && pres <= 2 && tmp != null && tmp >= -10 && tmp <= 45 && !(rad > 0);
+    const known = br != null && pres != null && tmp != null;
+    if (known) tiles2 = tile(safe ? 'ok' : 'warn', icon('helmet'), 'HELMET', safe ? 'SAFE TO REMOVE' : 'KEEP ON');
     const cs = g('actor.state.crime_stat') || 0;
     return `<div class="foot">
       <div class="fl"><div class="hudname"><b class="pii">${esc(g('actor.state.player_name') || 'Operator')}</b><span>${esc(en(g('actor.state.locomotion')).toLowerCase())}</span></div>
         <div class="rings">${dial(hp, 'HEALTH')}${dial(ox, 'OXYGEN')}</div>
         <div class="barrow"><span>HEART RATE</span><span>${bpm == null ? '—' : Math.round(bpm) + ' bpm'}</span></div>${ecg}</div>
       <div class="fr">
-        <div class="barrow"><span>HUNGER</span><span>${hu == null ? '—' : Math.round(hu * 100) + '%'}</span></div>${bar({v: hu, warn: .4, crit: .2})}
-        <div class="barrow"><span>THIRST</span><span>${th == null ? '—' : Math.round(th * 100) + '%'}</span></div>${bar({v: th, warn: .4, crit: .2})}
+        <div class="barrow">${lab('HUNGER', hu, eh)}</div>${bar({v: hu, warn: .4, crit: .2})}
+        <div class="barrow">${lab('THIRST', th, et)}</div>${bar({v: th, warn: .4, crit: .2})}
         <div class="ros" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">
           <div class="ro"><span>UEC</span><b class="pii">${num(g('actor.state.uec_balance'))}</b></div>
           <div class="ro"><span>CRIMESTAT</span><b class="${cs ? 'badc' : 'good'}">${cs}</b></div>
           <div class="ro"><span>INTOX</span><b>${g(Vt + 'intoxication_level') ?? '—'}</b></div></div>
       </div></div>
-      <div class="tiles">${tiles}</div>`;
+      <div class="tiles">${tiles2}${tiles}</div>`;
   }
 
   

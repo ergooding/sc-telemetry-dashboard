@@ -88,7 +88,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
   <b>SC TELEMETRY</b>
   <span><i class="dot" id="dot"></i><span id="conn">…</span></span>
   <span id="ctxbadge" class="ctxbadge"></span>
-  <span id="hgame"></span><span id="hperf"></span>
+  <span id="hgame"></span><span id="hperf"></span><span id="hsrv"></span>
   <label class="auto" title="Switch tabs automatically when what you are doing changes (ship, on foot, EVA…). Your own tab choice sticks until the context changes."><input type="checkbox" id="auto" checked> follow context</label>
   <label class="auto demotog" title="Replay a recorded session as a simulated feed (no game needed). Pick the recording in Settings."><input type="checkbox" id="demotog" onchange="demoHeader(this.checked)"> demo feed</label>
   <span id="hframes" style="margin-left:auto;color:var(--dim)"></span>
@@ -283,7 +283,7 @@ let TIPID = '';
 document.addEventListener('mouseover', e => {
   const t = e.target.closest && e.target.closest('[data-tip]'), tip = $('wtip');
   if (!t) { tip.style.display = 'none'; TIPID = ''; return; }
-  const html = WTIPS[t.dataset.tip] || PTIPS[t.dataset.tip] || '';
+  const html = WTIPS[t.dataset.tip] || PTIPS[t.dataset.tip] || XTIPS[t.dataset.tip] || '';
   if (TIPID === t.dataset.tip && tip.style.display === 'block') { if (tip.dataset.h !== html) { tip.innerHTML = html; tip.dataset.h = html; } return; }  // same icon: never re-measure or move
   TIPID = t.dataset.tip; tip.innerHTML = html; tip.dataset.h = html;
   tip.style.left = '0px'; tip.style.top = '0px'; tip.style.display = 'block';
@@ -291,6 +291,96 @@ document.addEventListener('mouseover', e => {
   tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
   tip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + 'px';
 });
+// ================= session tracker: hits, countermeasures, trips, burn rates, combat detection (browser side) =================
+const sesNew = () => ({t0: 0, fly: 0, dist: 0, hits: 0, lastHit: 0, hitFace: -1, cm: {}, cmLast: 0, jumps: 0, qd: 0, vPeak: 0, gPeak: 0, boosts: 0});
+let SES = (() => { try { return Object.assign(sesNew(), JSON.parse(sessionStorage.getItem('ses') || '{}')); } catch (e) { return sesNew(); } })();
+let SX = {t: 0, prevHit: false, faces: [], rate: [], rateT: [], cmPrev: {}, cmFight: {}, qtOn: false, qtBusy: false, qd0: 0, qdLast: 0, qtEnd: 0, boostOn: false,
+  h2: [], qf: [], hu: [], th: [], sl: [], trig: 0, mode: 'flight', modeSince: 0, eff: 'flight', eta: {}, saveT: 0, lastPush: 0};
+let MODEPREF = 'auto', XTIPS = {};   // auto | flight | combat; a manual choice sticks until the context changes
+const setMode = m => { MODEPREF = m; render(); };
+const sesReset = () => { SES = sesNew(); SX.cmFight = {}; sessionStorage.removeItem('ses'); render(); };
+const FACENAME = {4: ['Front', 'Back', 'Left', 'Right'], 2: ['Front', 'Back'], 1: ['All round']};
+function burnRate(arr, minSpan) {   // units per second, only when the drain is steady (first and second half agree within 2x)
+  if (arr.length < 3) return null;
+  const a = arr[0], b = arr[arr.length - 1], span = (b.t - a.t) / 1000; if (span < minSpan) return null;
+  const full = (a.v - b.v) / span; if (full <= 1e-7) return null;
+  const m = arr[arr.length >> 1], half = (m.v - b.v) / (((b.t - m.t) / 1000) || 1);
+  return half > 0 && half / full < 2 && half / full > .5 ? full : null;
+}
+function pushSample(arr, t, v, win, every) { if (v == null) return; const l = arr[arr.length - 1]; if (l && t - l.t < every) return; arr.push({t, v}); while (arr.length && t - arr[0].t > win) arr.shift(); }
+function sesUpdate() {
+  const gt = g('header.game_time_unix_ms');
+  if (!ST.connected || !has('vehicle.') || gt == null) { SX.t = 0; SX.faces = []; SX.eff = 'flight'; return; }
+  if (SX.t && gt < SX.t) { SX.t = 0; SX.faces = []; SX.h2 = []; SX.qf = []; SX.sl = []; }   // replay looped or a new session
+  const dt = SX.t && gt - SX.t < 5000 ? (gt - SX.t) / 1000 : 0, V = 'vehicle.state.', I = V + 'flight.instruments.';
+  if (!SES.t0) SES.t0 = gt;
+  const addHit = face => { if (gt - SES.lastHit > 2000) SES.hits++; SES.lastHit = gt; SX.trig = gt; if (face != null) SES.hitFace = face; };
+  const lamp = String(g(V + 'annunciators.hit') || ''), hitOn = !!lamp && !/NOMINAL|OFF/.test(lamp);
+  if (hitOn && !SX.prevHit && SX.t) addHit(null);
+  SX.prevHit = hitOn;
+  const faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
+  faces.forEach((f, i) => { const p = SX.faces[i]; if (p == null || !SX.t) return;
+    if (f < p - .02) addHit(i);
+    else if (f > p + 1e-4 && dt > 0) { const r = (f - p) / dt; SX.rate[i] = SX.rate[i] == null ? r : SX.rate[i] * .8 + r * .2; SX.rateT[i] = gt; } });
+  SX.faces = faces;
+  // quantum
+  const qs = String(g(V + 'quantum_travel.state') || '').replace('QUANTUM_TRAVEL_STATE_', ''), rem = g(V + 'quantum_travel.remaining_distance_m'), trav = qs === 'TRAVELING';
+  if (trav) { if (!SX.qtOn) { SES.jumps++; SX.qd0 = rem || 0; } if (rem != null) SX.qdLast = rem; }
+  else if (SX.qtOn) { SES.qd += Math.max(0, SX.qd0 - SX.qdLast); SX.qtEnd = gt; }
+  SX.qtOn = trav; SX.qtBusy = !!qs && !['IDLE', 'OFF'].includes(qs);
+  // countermeasures used
+  const cn = g('weapons.countermeasures.#len', 0);
+  for (let i = 0; i < cn; i++) {
+    const t = String(g(`weapons.countermeasures[${i}].type`) || '').replace('COUNTERMEASURE_TYPE_', ''), a = g(`weapons.countermeasures[${i}].amount`), p = SX.cmPrev[t];
+    if (p != null && a != null && a < p && SX.t) { SES.cm[t] = (SES.cm[t] || 0) + p - a; SX.cmFight[t] = (SX.cmFight[t] || 0) + p - a; SES.cmLast = gt; SX.trig = gt; }
+    if (a != null) SX.cmPrev[t] = a;
+  }
+  // boost, peaks, time and distance
+  const bo = !!g(I + 'boost.engaged'); if (bo && !SX.boostOn) SES.boosts++; SX.boostOn = bo;
+  const sp = g(I + 'speed') || 0; SES.vPeak = Math.max(SES.vPeak, sp); SES.gPeak = Math.max(SES.gPeak, g(I + 'g_meter.max') || 0);
+  if (dt) { SES.fly += dt; if (!trav) SES.dist += sp * dt; }
+  // shields dropping fast (not right after quantum travel, when they refill)
+  const sl = g(V + 'shields.level'); pushSample(SX.sl, gt, sl, 2500, 250);
+  if (sl != null && SX.sl.length && gt - SX.qtEnd > 10000 && Math.max(...SX.sl.map(x => x.v)) - sl > .05) SX.trig = gt;
+  if (/MAJOR/.test(g(V + 'annunciators.misl') || '')) SX.trig = gt;
+  // fuel and vitals burn
+  pushSample(SX.h2, gt, g(I + 'hydrogen_fuel'), 90000, 1000);
+  if (trav) pushSample(SX.qf, gt, g(I + 'quantum_fuel'), 90000, 1000); else SX.qf = [];
+  const Vt = 'actor.vitals.', fr = k => { const c = g(Vt + k + '.current'), m = g(Vt + k + '.max'); return c == null || !m ? null : c / m; };
+  pushSample(SX.hu, gt, fr('hunger'), 300000, 5000); pushSample(SX.th, gt, fr('thirst'), 300000, 5000);
+  const eta = (arr, minSpan, floor = 0) => { const r = burnRate(arr, minSpan); return r ? {rate: r, secs: Math.max(0, (arr[arr.length - 1].v - floor) / r)} : null; };
+  SX.eta = {h2: eta(SX.h2, 30), qf: eta(SX.qf, 15), hu: eta(SX.hu, 120, .1), th: eta(SX.th, 120, .1)};
+  // combat mode (auto): enter at once on a hit / shield drop / countermeasure / missile warning; leave after 45 s of quiet, never before 20 s
+  if (SX.qtBusy) { SX.mode = 'flight'; SX.trig = 0; }
+  else if (SX.mode !== 'combat' && SX.trig && gt - SX.trig < 3000) { SX.mode = 'combat'; SX.modeSince = gt; }
+  else if (SX.mode === 'combat' && gt - SX.modeSince > 20000 && gt - SX.trig > 45000) { SX.mode = 'flight'; SX.cmFight = {}; }
+  SX.eff = MODEPREF === 'auto' ? SX.mode : MODEPREF;
+  SX.t = gt;
+  if (Date.now() - SX.saveT > 5000) { SX.saveT = Date.now(); try { sessionStorage.setItem('ses', JSON.stringify(SES)); } catch (e) {} }
+  sesTips(gt);
+}
+const mins = s => s < 90 ? Math.max(1, Math.round(s)) + 's' : s < 5400 ? Math.round(s / 60) + 'm' : (s / 3600).toFixed(1) + 'h';
+function sesTips(gt) {
+  const n = SX.faces.length, nm = FACENAME[n] || [];
+  const rows = SX.faces.map((f, i) => { const r = SX.rate[i] != null && gt - (SX.rateT[i] || 0) < 4000 ? SX.rate[i] : null, mx = Math.max(...SX.faces);
+    return `<dt>${nm[i] || 'Face ' + (i + 1)}${SES.hitFace === i && gt - SES.lastHit < 30000 ? ' ◂ last hit' : ''}</dt><dd>${Math.round(f * 100)}%${r ? ` · +${(r * 100).toFixed(1)}%/s · full in ${mins((1 - f) / r)}` : f < .999 ? ' · not regenerating' : ''}</dd>`; }).join('');
+  XTIPS.shd = `<h4>Shield faces</h4><dl>${rows}</dl><p>Regen is measured while a face is refilling. The weakest face is marked when it trails the strongest by more than 10%.</p>`;
+  const ago = SES.lastHit ? mins((gt - SES.lastHit) / 1000) + ' ago' : 'none yet';
+  XTIPS.hit = `<h4>Hits taken</h4><dl><dt>This session</dt><dd>${SES.hits}</dd><dt>Last hit</dt><dd>${ago}</dd>${SES.hitFace >= 0 && nm[SES.hitFace] ? `<dt>Last face hit</dt><dd>${nm[SES.hitFace]}</dd>` : ''}</dl><p>A burst of hits within 2 s counts once. Seen from the HIT lamp and from shield faces dropping.</p>`;
+  const cmu = Object.entries(SES.cm).map(([k, v]) => `<dt>${k === 'DECOY' ? 'Decoys' : k === 'NOISE' ? 'Chaff' : k} used</dt><dd>${v}</dd>`).join('');
+  XTIPS.ses = `<h4>Session</h4><dl><dt>Time in a ship</dt><dd>${dur(SES.fly)}</dd><dt>Distance (sub-light)</dt><dd>${dist(SES.dist)}</dd><dt>Quantum jumps</dt><dd>${SES.jumps}${SES.qd ? ' · ' + dist(SES.qd) : ''}</dd><dt>Peak speed</dt><dd>${num(SES.vPeak * 3.6)} km/h</dd><dt>Peak G</dt><dd>${num(SES.gPeak, 1)}</dd><dt>Boosts</dt><dd>${SES.boosts}</dd><dt>Hits taken</dt><dd>${SES.hits}</dd>${cmu}</dl><p>Counted in this browser tab since the first ship frame. Double-click the tile to reset.</p>`;
+  const fe = (k, label) => { const e = SX.eta[k]; return `<h4>${label}</h4><dl><dt>Burn rate</dt><dd>${e ? (e.rate * 6000).toFixed(1) + '%/min' : 'not steady'}</dd><dt>Estimated left</dt><dd>${e ? mins(e.secs) : '—'}</dd></dl><p>Measured over the last minute and only shown when the drain is steady. It changes with throttle.</p>`; };
+  XTIPS.h2 = fe('h2', 'Hydrogen fuel'); XTIPS.qf = fe('qf', 'Quantum fuel');
+  const loss = g('game.debug.network.packet_loss_percent'), sf = g('game.debug.server.fps');
+  XTIPS.srv = `<h4>Connection</h4><dl><dt>Ping</dt><dd>${num(g('game.debug.network.ping_ms'))} ms</dd><dt>Packet loss</dt><dd>${loss == null ? '—' : num(loss, 1) + '%'}</dd><dt>Server FPS</dt><dd>${sf == null ? '—' : num(sf, 0)}</dd><dt>Server hitches</dt><dd>${num(g('game.debug.server.hitch_count'))}</dd><dt>Frame / GPU / main</dt><dd>${num(g('game.debug.frame_time_ms'), 1)} / ${num(g('game.debug.gpu_ms'), 1)} / ${num(g('game.debug.main_thread_ms'), 1)} ms</dd><dt>Network in / out</dt><dd>${num((g('game.debug.network.bits_per_second_in') || 0) / 8000, 1)} / ${num((g('game.debug.network.bits_per_second_out') || 0) / 8000, 1)} kB/s</dd></dl><p>Green when packet loss is under 0.5% and the server runs at 20+ FPS.</p>`;
+}
+function serverLamp() {
+  const loss = g('game.debug.network.packet_loss_percent'), sf = g('game.debug.server.fps');
+  if (loss == null && sf == null) return '';
+  const t = (loss > 2 || sf < 10) ? 'bad' : (loss > .5 || sf < 20) ? 'warn' : 'ok';
+  return `<span class="srv ${t}" data-tip="srv"><i></i>server</span>`;
+}
+
 function render() {
   // header
   const note = ST.note || '';
@@ -302,10 +392,12 @@ function render() {
   const fps = g('game.debug.fps');
   $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
+  $('hsrv').innerHTML = ST.connected ? serverLamp() : '';
   document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
   $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}) · personal details replaced · nothing is sent to the game <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
 
   const inVeh = has('vehicle.');
+  sesUpdate(); document.body.classList.toggle('combat', SX.eff === 'combat' && inVeh);
   trackQT(); loadQref();
   const CT = 'actor.state.tracked_contract.', cEnds = g(CT + 'details.ends_at_unix_ms'), cNow = g('header.game_time_unix_ms'), cTot = g(CT + 'details.objectives_total') || 0, cDone = g(CT + 'details.objectives_completed') || 0;
   const contract = g(CT + 'revision') == null ? '<h3>Contract</h3><div class="empty">No contract tracked</div>'
@@ -314,9 +406,10 @@ function render() {
        ${g(CT + 'details.current_objective.text') ? `<div class="cobj">▸ ${esc(g(CT + 'details.current_objective.text'))}</div>` : ''}
        <div class="cmeta2"><span>${cDone} / ${cTot} objectives</span>${cEnds != null && cNow != null ? `<span class="${cEnds - cNow < 300000 ? 'badc' : ''}">${dur((cEnds - cNow) / 1000)} left</span>` : ''}</div>
        ${cTot ? HUD.bar({v: cDone / cTot, segs: 24, h: 6, force: 'ok'}) : ''}`;
-  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract};
+  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract, SESX: {ses: SES, hits: SES.hits, eta: SX.eta, mins, hitRecent: SX.t && SES.lastHit && SX.t - SES.lastHit < 30000}};
   const nm = g('vehicle.state.name');
-  card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : ''), HUD.ship(hc));
+  const mpill = inVeh ? `<span class="mpill" title="Auto switches to Combat when you take a hit, shields drop fast, you use countermeasures or get a missile warning, and back after 45 s of quiet. A manual pick holds until your context changes.">${['auto', 'flight', 'combat'].map(m => `<button class="${MODEPREF === m ? 'on' : ''}" onclick="setMode('${m}')">${m}${m === 'auto' && MODEPREF === 'auto' ? ' · ' + SX.eff : ''}</button>`).join('')}</span>` : '';
+  card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : '') + mpill, HUD.ship(hc));
   const PWR = HUD.power(hc);
 
   // ---- IFCS
@@ -659,11 +752,11 @@ let toastT = 0;
 function ctxToast(msg) { const t = $('ctxtoast'); t.innerHTML = ''; const d = document.createElement('div'); d.textContent = msg; t.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => t.innerHTML = '', 4100); }
 function updateContext() {
   const c = computeContext();
-  $('ctxbadge').textContent = c.label;
+  $('ctxbadge').textContent = c.label + (SX.eff === 'combat' && has('vehicle.') && !c.hold ? ' · Combat' : '');
   if (c.hold) return;
   if (!CTX) { CTX = c; if (AUTO && !HAD_PREF) selectTab(c.tab); return; }
   if (c.key !== CTX.key) {
-    CTX = c;
+    CTX = c; MODEPREF = 'auto';
     if (AUTO && ACTIVE !== c.tab) { selectTab(c.tab); ctxToast(`${c.label} → ${TABS.find(t => t.id === c.tab).label}`); }
   }
 }
@@ -701,6 +794,7 @@ function applyOrder() {
   const o = {}, qs = g('vehicle.state.quantum_travel.state') || '';
   if (CTX && CTX.key === 'eva') o['c-vitals'] = -1;
   if (CTX && CTX.key === 'gunner') o['c-weapons'] = -1;
+  if (SX.eff === 'combat' && CTX && CTX.key !== 'gunner') { o['c-ship'] = -2; o['c-weapons'] = -1; }
   document.querySelectorAll('.card[id^="c-"]').forEach(c => c.style.order = o[c.id] || 0);
 }
 function ui() { updateContext(); updateTabs(); applyOrder(); }

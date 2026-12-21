@@ -376,3 +376,14 @@ body.demo .demotog{color:var(--warn)}
 .excl{margin:6px 0;padding:4px 10px;border:1px dashed #7a5510;color:var(--warn);font-size:11px;letter-spacing:.5px}.excl button{margin-left:10px;padding:1px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--warn);background:none;color:var(--warn);cursor:pointer}
 
 .wpips i.lost{background:none;border:1px dashed var(--bad,#c33);opacity:.8}
+
+/* session stats, combat mode */
+svg.ship .fpct.weakf{font-size:12px;text-decoration:underline}svg.ship .seg.weakf.on{filter:drop-shadow(0 0 3px var(--warn))}
+.hitb{font-style:normal;margin-left:4px;padding:0 4px;border:1px solid #35606f;color:var(--dim);letter-spacing:0;font-size:9px}.hitb.hot{color:var(--bad);border-color:var(--bad)}
+.srv{margin-left:10px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);display:inline-flex;align-items:center;gap:5px}.srv i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.srv.warn i{background:var(--warn);box-shadow:0 0 6px var(--warn)}.srv.bad i{background:var(--bad);box-shadow:0 0 6px var(--bad)}
+.mpill{float:right;display:inline-flex;gap:0;margin-top:-2px}.mpill button{background:none;border:1px solid #1d4a5a;color:var(--dim);font:inherit;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;padding:2px 8px;cursor:pointer}
+.mpill button.on{color:var(--acc);border-color:var(--acc);background:rgba(56,232,255,.08)}.mpill button+button{border-left:0}
+body.combat #c-ship{border-color:var(--bad)}body.combat .qts,body.combat .hud+.tilerow .ctr{display:none}
+body.combat #c-locale>:not(h2),body.combat #c-ifcs>:not(h2){display:none}body.combat #c-locale,body.combat #c-ifcs{opacity:.7}
+body.combat #c-locale,body.combat #c-ifcs{align-self:start}
