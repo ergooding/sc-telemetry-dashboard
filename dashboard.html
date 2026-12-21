@@ -283,7 +283,7 @@ let TIPID = '';
 document.addEventListener('mouseover', e => {
   const t = e.target.closest && e.target.closest('[data-tip]'), tip = $('wtip');
   if (!t) { tip.style.display = 'none'; TIPID = ''; return; }
-  const html = WTIPS[t.dataset.tip] || PTIPS[t.dataset.tip] || XTIPS[t.dataset.tip] || '';
+  const html = (WTIPS[t.dataset.tip] || PTIPS[t.dataset.tip] || XTIPS[t.dataset.tip] || '').replace(/<!--ST:(.*?)-->/, (m, id) => `<p class="gline">Live: ${statLine(id)}</p>`);
   if (TIPID === t.dataset.tip && tip.style.display === 'block') { if (tip.dataset.h !== html) { tip.innerHTML = html; tip.dataset.h = html; } return; }  // same icon: never re-measure or move
   TIPID = t.dataset.tip; tip.innerHTML = html; tip.dataset.h = html;
   tip.style.left = '0px'; tip.style.top = '0px'; tip.style.display = 'block';
@@ -488,6 +488,7 @@ function render() {
 
   renderFields();
   ui();
+  if (PL && $('c-planner').firstChild) updateSlotLamps();
 }
 
 function renderFields() {
@@ -1067,6 +1068,49 @@ function slotSel(sp, isComp, kind) {
   const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (sp.min || 0) && +k.split(':')[1] <= (sp.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
   return `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(sp.stock_name || '—')}</option>`}</select>`;
 }
+// ===== live component status in the Icon view: what the telemetry can say about each part =====
+let LIVEST = {};
+const ST_ICON = {ok: '●', warn: '●', bad: '●', off: '○', na: '·'};
+function annTone(k) {   // annunciator lamp -> tone
+  const v = String(g('vehicle.state.annunciators.' + k) || '').replace('ANNUNCIATOR_STATE_', '');
+  return !v ? null : v === 'NOMINAL' ? 'ok' : v === 'OFF' ? 'off' : /MAJOR/.test(v) ? 'bad' : 'warn';
+}
+function computeLive() {
+  LIVEST = {};
+  if (!PL || PL.state !== 'ok' || !has('vehicle.')) return;
+  const cur = String(g('vehicle.state.class_name') || '').replace(/_\d{8,}$/, '');
+  if (!cur || cur !== SEL) return;   // only when the ship you are flying is the one on screen
+  const V = 'vehicle.state.', P = V + 'power.', set = (sp, tone, text, more) => { LIVEST[sp.port_id] = {tone, text, more: more || ''}; };
+  const pw = k => g(P + k), grp = 'Reported for the whole group, not each unit.';
+  // guns: pair the k-th slot of a class with the k-th gun of that class in the telemetry
+  const tele = {}, n = g('weapons.weapons.#len', 0);
+  for (let i = 0; i < n; i++) { const c = String(g(`weapons.weapons[${i}].name`) || '').replace(/_\d{8,}$/, '').toLowerCase(); (tele[c] = tele[c] || []).push({on: !!g(`weapons.weapons[${i}].is_powered`), ready: !!g(`weapons.weapons[${i}].ready_to_fire`), ing: !!g(`weapons.weapons[${i}].contained_in_preset`)}); }
+  const used = {};
+  for (const sp of PL.spots) {
+    const c = String(sp.stock || '').replace(/_\d{8,}$/, '').toLowerCase(), k = used[c] = (used[c] || 0) + 1, w = (tele[c] || [])[k - 1];
+    if (!w) set(sp, 'na', 'Not reported', (/turret/i.test(sp.group || sp.mount || '') ? 'Turret guns are probably only listed while someone is in that turret (or the gun is lost).' : 'The game is not listing a gun of this type for this slot (empty, replaced, or lost).'));
+    else if (!w.on) set(sp, 'off', 'Unpowered', 'Weapon power group is off.');
+    else if (!w.ready) set(sp, 'warn', 'Powered, not ready', 'Cycling, or waiting on heat, ammo or its fire group.' + (w.ing ? '' : ' Not in the active fire group.'));
+    else set(sp, 'ok', 'Ready', w.ing ? 'In the active fire group.' : 'Not in the active fire group.');
+  }
+  const shl = g(V + 'shields.level'), faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
+  const qs = String(g(V + 'quantum_travel.state') || '').replace('QUANTUM_TRAVEL_STATE_', '');
+  for (const sp of PL.components || []) {
+    const t = sp.type;
+    if (t === 'Shield') { const on = pw('shield_generators'), a = annTone('shld');
+      if (on === false) set(sp, 'off', 'Generator off', grp); else if (shl != null) set(sp, a === 'bad' ? 'bad' : shl < .25 ? 'bad' : shl < .6 || a === 'warn' ? 'warn' : 'ok', `Online · ${Math.round(shl * 100)}%`, `Weakest face ${faces.length ? Math.round(Math.min(...faces) * 100) + '%' : '—'}. ` + grp); }
+    else if (t === 'PowerPlant') { const on = pw('powerplants'), a = annTone('pwr'); if (on != null) set(sp, on === false ? 'off' : a || 'ok', on === false ? 'Offline' : 'Online', grp + (a && a !== 'ok' ? ' PWR lamp: ' + a + '.' : '')); }
+    else if (t === 'Cooler') { const on = pw('coolers'), a = annTone('cool'); if (on != null) set(sp, on === false ? 'off' : (a === 'bad' || a === 'warn') ? a : 'ok', on === false ? 'Powered down' : 'Online', grp + ' COOL lamp: ' + (a || 'n/a') + (a === 'off' ? ' (cooling idle, not a fault).' : '.')); }
+    else if (t === 'QuantumDrive') { const a = annTone('qdrv'); if (qs || a) set(sp, a === 'bad' ? 'bad' : ['ALIGNING', 'COOLDOWN'].includes(qs) ? 'warn' : qs === 'OFF' ? 'off' : 'ok', qs ? qs[0] + qs.slice(1).toLowerCase() : 'Online', 'QDRV lamp: ' + (a || 'n/a') + '.'); }
+    else if (t === 'Radar') { const on = pw('sensors'), a = annTone('radr'); if (on != null) set(sp, on === false || a === 'off' ? 'off' : a || 'ok', on === false || a === 'off' ? 'Off' : 'Online', grp + ' RADR lamp: ' + (a || 'n/a') + '.'); }
+  }
+}
+const statLine = id => { const s = LIVEST[id]; return s ? `<span class="stl ${s.tone}">${ST_ICON[s.tone]} ${esc(s.text)}</span>${s.more ? ` <small>${esc(s.more)}</small>` : ''}` : '<small>No live data (not flying this ship)</small>'; };
+function updateSlotLamps() {
+  computeLive();
+  document.querySelectorAll('#c-planner [data-lamp]').forEach(e => { const s = LIVEST[e.dataset.lamp]; e.className = 'slamp ' + (s ? s.tone : 'none'); });
+  document.querySelectorAll('#c-planner [data-stat]').forEach(e => { e.innerHTML = statLine(e.dataset.stat); });
+}
 function slotDetail(sp, isComp, kind) {
   const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock), chg = cls !== sp.stock;
   const sz = sp.min === sp.max ? sp.max : sp.min + '–' + sp.max;
@@ -1077,7 +1121,7 @@ function slotDetail(sp, isComp, kind) {
     const c = (l, k, u = '') => it && it[k] != null ? `<div class="tile cy pt"><b>${num(it[k])}${u}</b><small>${l}</small>${chg && st ? dl(it[k], st[k] || 0) : ''}</div>` : '';
     body = `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('range', 'range', ' m')}${c('price', 'price')}</div>`;
   }
-  return `<div class="pdet"><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
+  return `<div class="pdet"><div class="pstat" data-stat="${sp.port_id}"></div><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
     <div class="psel"><label class="incl"><input type="checkbox" ${isDis(sp.port_id) ? '' : 'checked'} onchange="setDis(['${sp.port_id}'],!this.checked)"> count in totals</label>${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button><button class="cmpbtn" onclick="openCompare('${sp.stock}','${cls}',${jsq(tidy(sp.label))})">⇄ compare with stock</button>` : ''}</div>${body}${offersHtml(it)}</div>`;
 }
 function renderPlannerIcons(mode) {
@@ -1135,12 +1179,13 @@ function renderPlannerIcons(mode) {
     if (!it) PTIPS[id] = `<h4>${esc(sp.stock_name || sp.stock || 'Unknown')}</h4><p>No catalogue data yet.</p>${where}`;
     else if (isComp) { const K = CKIND[kind], col = K.cols[0], v = it.s && it.s[col[0]], sv = st && st.s && st.s[col[0]]; PTIPS[id] = `<h4>${esc(it.name)}</h4><div class="tcls">S${it.size} ${cbadge(it)}</div><dl>${(it.details || []).slice(0, 9).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>${chg && v != null && sv != null ? `<p class="gline">vs stock ${esc(col[1])}: ${delta(v, sv) || 'same'}</p>` : ''}${where}`; }
     else { const info = weaponInfo(cls); info.it = it; info.short = it.name; const tot = totals(false); const share = (k, t) => t ? Math.round((it[k] || 0) / t * 100) + '%' : '—'; PTIPS[id] = wtip(cls, info, [], '') + `<p class="gline">Share of your totals: ${share('dps', tot.dps)} of burst DPS · ${share('sustained', tot.sus)} of sustained · ${share('alpha', tot.alpha)} of alpha</p>` + (chg && st ? `<p class="gline">vs stock: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
+    PTIPS[id] += `<!--ST:${sp.port_id}-->`;
     return id;
   };
   const slotTile = (sp, isComp, kind) => {
     const cls = pick(sp), it = catItem(cls), chg = cls !== sp.stock, info = isComp ? null : weaponInfo(cls);
     const sub = isComp ? (it ? `${esc(it.class || '')}${it.grade ? ' · ' + esc(it.grade) : ''}` : 'S' + sp.max) : `S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max} · ${it ? num(it.dps) + ' dps' : '—'}`;
-    return `<button class="tile ptile ${!sp.editable ? 'off' : chg ? 'warn' : 'cy'}${PSEL === sp.port_id ? ' sel' : ''}${isDis(sp.port_id) ? ' dis' : ''}" data-tip="${tipFor(sp, isComp, kind)}" onclick="pSel('${sp.port_id}')">${chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(isComp ? KICON[kind] : info.type)}<b>${esc(it ? it.name : sp.stock_name || '—')}</b><small>${sub}</small></button>`;
+    return `<button class="tile ptile ${!sp.editable ? 'off' : chg ? 'warn' : 'cy'}${PSEL === sp.port_id ? ' sel' : ''}${isDis(sp.port_id) ? ' dis' : ''}" data-tip="${tipFor(sp, isComp, kind)}" onclick="pSel('${sp.port_id}')"><u class="slamp none" data-lamp="${sp.port_id}"></u>${chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(isComp ? KICON[kind] : info.type)}<b>${esc(it ? it.name : sp.stock_name || '—')}</b><small>${sub}</small></button>`;
   };
   // a row of tiles with an optional label; the open slot's detail panel appears right under the row
   const prow = (label, ic, items) => {

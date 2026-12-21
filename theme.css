@@ -387,3 +387,10 @@ svg.ship .fpct.weakf{font-size:12px;text-decoration:underline}svg.ship .seg.weak
 body.combat #c-ship{border-color:var(--bad)}body.combat .qts,body.combat .hud+.tilerow .ctr{display:none}
 body.combat #c-locale>:not(h2),body.combat #c-ifcs>:not(h2){display:none}body.combat #c-locale,body.combat #c-ifcs{opacity:.7}
 body.combat #c-locale,body.combat #c-ifcs{align-self:start}
+
+/* live component status */
+.slamp{position:absolute;top:5px;left:5px;width:8px;height:8px;border-radius:50%;background:#1a3a47}.slamp.none{opacity:.35}
+.slamp.ok{background:var(--ok);box-shadow:0 0 6px var(--ok)}.slamp.warn{background:var(--warn);box-shadow:0 0 6px var(--warn)}.slamp.bad{background:var(--bad);box-shadow:0 0 6px var(--bad)}
+.slamp.off{background:none;border:1px solid #35606f}.slamp.na{background:none;border:1px dashed var(--bad)}
+.stl.ok{color:var(--ok)}.stl.warn{color:var(--warn)}.stl.bad{color:var(--bad)}.stl.off,.stl.na{color:var(--dim)}
+.pstat{font-size:11px;margin:0 0 6px;letter-spacing:.5px}.pstat small{color:var(--dim)}
