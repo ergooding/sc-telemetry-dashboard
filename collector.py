@@ -101,6 +101,7 @@ class Store:
         self.md = ()
         self.control_enabled = True
         self.armed_until = 0.0
+        self.prefs = None
         self.fh = open(path, "a", encoding="utf-8", buffering=1)
         self.path = path
 
@@ -447,6 +448,15 @@ def apply_settings(store, body):
             st.uex_token = ""
             if store.uex:
                 store.uex.set_token("")
+    am = body.get("arm_minutes")
+    if am is not None:
+        if am not in ARM_CHOICES:
+            return {"error": "auto-disarm must be one of " + ", ".join(map(str, ARM_CHOICES)) + " minutes (0 = never)"}, 400
+        store.prefs.arm_minutes = am
+        store.prefs.save()
+        if time.time() < store.armed_until:
+            store.armed_until = arm_deadline(store)
+        msgs.append("auto-disarm: " + (f"{am} min idle" if am else "never"))
     if body.get("remember") is True:
         try:
             st.save()
@@ -473,7 +483,38 @@ def stale_watch(store, stop):
 
 
 # --------------------------------------------------------------------------- http
-ARM_SECONDS = 15 * 60
+ARM_CHOICES = (0, 15, 60, 240)  # auto-disarm after this many idle minutes; 0 = stay armed until you disarm
+
+
+class Prefs:
+    """Small non-secret preferences kept in config/prefs.json (separate from credentials)."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.armed = False  # controls were armed when last changed; restored on start
+        self.arm_minutes = 0
+
+    def load(self):
+        try:
+            j = json.loads(self.path.read_text(encoding="utf-8"))
+            self.armed = bool(j.get("armed", False))
+            self.arm_minutes = j.get("arm_minutes") if j.get("arm_minutes") in ARM_CHOICES else 0
+        except Exception:  # noqa: BLE001
+            pass
+
+    def save(self):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"armed": self.armed, "arm_minutes": self.arm_minutes}), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+def arm_deadline(store):
+    m = store.prefs.arm_minutes if store.prefs else 0
+    return time.time() + m * 60 if m else float("inf")
 ALLOWED_HOSTS = {"127.0.0.1:%d", "localhost:%d"}
 
 
@@ -501,7 +542,7 @@ def do_trigger(store, action, hold_ms):
         store.emit("action", action=action, hold_ms=hold or None, status="RPC_ERROR", message=e.code().name)
         return 502, {"error": e.code().name, "detail": (e.details() or "")[:200]}
     status = api_pb2.TriggerGameActionStatus.Name(resp.status).replace("TRIGGER_GAME_ACTION_STATUS_", "")
-    store.armed_until = time.time() + ARM_SECONDS  # activity keeps the session armed
+    store.armed_until = arm_deadline(store)  # activity keeps the session armed
     store.emit("action", action=action, hold_ms=hold or None, status=status, message=resp.message)
     return 200, {"status": status, "message": resp.message}
 
@@ -590,7 +631,7 @@ def make_handler(store, port):
                 self._json(store.uex.find(names) if store.uex is not None else {})
             elif u.path == "/api/status":
                 self._json({**store.status, "control": store.control_enabled,
-                            "armed": time.time() < store.armed_until})
+                            "armed": time.time() < store.armed_until, "arm_minutes": store.prefs.arm_minutes})
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -611,7 +652,9 @@ def make_handler(store, port):
             if u.path == "/api/arm":
                 if not store.control_enabled:
                     return self._json({"error": "controls disabled (--read-only)"}, 403)
-                store.armed_until = time.time() + ARM_SECONDS if body.get("on") else 0.0
+                store.armed_until = arm_deadline(store) if body.get("on") else 0.0
+                store.prefs.armed = bool(body.get("on"))
+                store.prefs.save()
                 store.emit("conn", state="controls_armed" if body.get("on") else "controls_disarmed")
                 return self._json({"armed": time.time() < store.armed_until})
             if u.path == "/api/specs/refresh":
@@ -702,6 +745,10 @@ def main():
     stop = threading.Event()
 
     store.control_enabled = not args.read_only
+    store.prefs = Prefs(HERE / "config" / "prefs.json")
+    store.prefs.load()
+    if store.control_enabled and store.prefs.armed:
+        store.armed_until = arm_deadline(store)  # armed state is remembered between runs
     store.out_dir = out
     srv = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(store, args.http_port))
     threading.Thread(target=srv.serve_forever, daemon=True).start()

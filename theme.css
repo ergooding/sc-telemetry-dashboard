@@ -399,3 +399,5 @@ body.combat #c-locale,body.combat #c-ifcs{align-self:start}
 [data-act]{cursor:pointer}[data-act]:hover{outline:1px solid var(--acc);outline-offset:1px}body.locked [data-act]{cursor:not-allowed}body.locked [data-act]:hover{outline-color:#35606f}
 .harm{background:none;border:1px solid #35606f;color:var(--dim);font:inherit;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;padding:2px 10px;cursor:pointer}
 .harm.on{color:var(--warn);border-color:var(--warn);box-shadow:0 0 8px rgba(255,170,40,.25)}
+
+.wpips i.warn{background:var(--warn)}#wtip .wst .warn{color:var(--warn)}
