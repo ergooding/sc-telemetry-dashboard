@@ -403,3 +403,21 @@ body.combat #c-locale,body.combat #c-ifcs{align-self:start}
 .wpips i.warn{background:var(--warn)}#wtip .wst .warn{color:var(--warn)}
 
 body.dpaused .demobar{color:var(--warn)}body.dpaused .demobar::before{content:'⏸ ';}
+
+/* the top bar never changes height: one line, fixed slots, long text truncates with a tooltip */
+header{flex-wrap:nowrap;height:40px;box-sizing:border-box;gap:14px;overflow:hidden;white-space:nowrap}
+header>*{flex:none}
+header #conn{display:inline-block;width:11ch;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+header #ctxbadge{flex:0 1 auto;min-width:0;max-width:36ch;overflow:hidden;text-overflow:ellipsis}
+header #hgame,header #hperf{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+header #hperf{min-width:12ch}
+header #hsrv{min-width:9ch}
+header .harm{min-width:17ch;text-align:center}
+header #hframes{min-width:13ch;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:1500px){header #hgame{display:none}}
+@media(max-width:1250px){header #hperf{display:none}header .auto:not(.demotog){font-size:0}header .auto:not(.demotog) input{font-size:13px}}
+@media(max-width:1000px){header #hframes{display:none}header .harm{min-width:0}}
+/* demo banner: a fixed strip at the bottom of the window, so starting a demo never moves the top bar or the page */
+.demobar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:none;height:28px;box-sizing:border-box;align-items:center;justify-content:center;gap:10px;padding:0 12px;white-space:nowrap;border-top:1px solid #7a5510;border-bottom:0;background:#2a1d08}
+body.demo .demobar{display:flex}body.demo{padding-bottom:30px}
+.demobar .dtxt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.demobar button{margin-left:0;flex:none}

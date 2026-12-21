@@ -444,7 +444,7 @@ function render() {
   const note = ST.note || '';
   const stale = ST.connected && ST.last_frame_ts && (Date.now() / 1000 - ST.last_frame_ts) > 5;
   $('dot').className = 'dot ' + (stale ? 'stale' : ST.connected ? 'on' : '');
-  $('conn').textContent = stale ? 'STALE' : ST.connected ? 'Connected' : note || 'Offline';
+  { const ct = stale ? 'STALE' : ST.connected ? 'Connected' : note || 'Offline'; $('conn').textContent = ct; $('conn').title = ct; }
   const gm = g('game.game_mode');
   $('hgame').textContent = ST.connected ? `${en(g('game.state'))} · ${gm || 'mode ?'}${g('game.menu_open') ? ' · MENU' : ''}` : '';
   const fps = g('game.debug.fps');
@@ -454,7 +454,7 @@ function render() {
   if (document.activeElement !== $('arm-min') && ST.arm_minutes != null) $('arm-min').value = String(ST.arm_minutes);
   $('harm').className = 'harm' + (ARMED && CONTROL ? ' on' : ''); $('harm').textContent = !CONTROL ? 'controls off' : ARMED ? 'controls armed' : 'controls disarmed'; $('harm').disabled = !CONTROL;
   document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
-  $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}${ST.demo_paused ? ' · PAUSED' : ''}) · personal details replaced · nothing is sent to the game <button onclick="demoPause(${!ST.demo_paused})">${ST.demo_paused ? '▶ resume' : '⏸ pause'}</button> <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
+  $('demobar').innerHTML = ST.demo ? `<span class="dtxt">DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}${ST.demo_paused ? ' · PAUSED' : ''}) · personal details replaced · nothing is sent to the game</span><button onclick="demoPause(${!ST.demo_paused})">${ST.demo_paused ? '▶ resume' : '⏸ pause'}</button><button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
   document.body.classList.toggle('dpaused', !!(ST.demo && ST.demo_paused));
 
   const inVeh = has('vehicle.');
