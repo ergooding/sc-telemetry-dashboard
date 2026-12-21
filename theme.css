@@ -421,3 +421,5 @@ header #hframes{min-width:13ch;text-align:right;font-variant-numeric:tabular-num
 .demobar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:none;height:28px;box-sizing:border-box;align-items:center;justify-content:center;gap:10px;padding:0 12px;white-space:nowrap;border-top:1px solid #7a5510;border-bottom:0;background:#2a1d08}
 body.demo .demobar{display:flex}body.demo{padding-bottom:30px}
 .demobar .dtxt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.demobar button{margin-left:0;flex:none}
+
+.fit.no{border-color:#35606f;color:var(--dim)}.shtab small.dim{color:var(--dim)}

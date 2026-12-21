@@ -883,7 +883,7 @@ async function shopsRefresh() {
   const r = await fetch('/api/shops/refresh', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: '{}'});
   const j = await r.json(); ctxToast(j.message || j.error || 'ok'); SHKEY = ''; pollShops();
 }
-const SHKIND = {'Systems · Power Plants': 'PowerPlant', 'Systems · Coolers': 'Cooler', 'Systems · Quantum Drives': 'QuantumDrive', 'Systems · Shield Generators': 'Shield', 'Vehicle Weapons · Guns': 'Gun'};
+const SHKIND = {'Systems · Power Plants': 'PowerPlant', 'Systems · Coolers': 'Cooler', 'Systems · Quantum Drives': 'QuantumDrive', 'Systems · Shield Generators': 'Shield', 'Avionics · Radar': 'Radar', 'Vehicle Weapons · Guns': 'Gun', 'Vehicle Weapons · Point Defense Cannon': 'Gun'};
 const GSIZES = [1, 2, 3, 4, 5, 6], SHTRIED = new Set();
 const SHSIZES = [1, 2, 3, 4], SHX = new Set(), SHWANT = new Set();
 function shKind(k) { return SHKIND[k] || SHKIND[(k || '').replace(/^Systems · /, 'Systems · ')] || null; }
@@ -934,7 +934,12 @@ function renderShops() {
   const q = (hold ?? SHQ).toLowerCase(); SHQ = q;
   const fmt = v => v ? num(v) : '—';
   const fitBadge = name => {
-    const f = fitFor(name); if (!f) return '';
+    const f = fitFor(name);
+    if (!f) {   // not a fit: still say why, and still allow a comparison with what the ship has
+      const it0 = itemByName(name), sl = slotsOfKind(it0); if (!it0 || !sl.length) return '';
+      const sz = [...new Set(sl.map(sp => sp.min === sp.max ? 'S' + sp.max : `S${sp.min}–${sp.max}`))].join(' / '), fixed = !sl.some(sp => sp.editable);
+      return ` <span class="fit no" title="${esc(sl.length)} slot${sl.length === 1 ? '' : 's'} of this type on ${esc((PL && PL.name) || 'your ship')}">${fixed ? 'slot is fixed' : 'needs ' + sz}</span><button class="plan" onclick="compareShop('${it0.class_name}')" title="compare with what is equipped (sizes differ)">⇄ compare</button>`;
+    }
     const done = f.slots.some(sp => pick(sp) === f.it.class_name), stock = f.slots.some(sp => sp.stock === f.it.class_name);
     return ` <span class="fit${done ? ' done' : ''}" title="${esc(tidy(f.slots[0].label))}${f.slots.length > 1 ? ' and ' + (f.slots.length - 1) + ' more' : ''}">${stock ? 'stock on ' : done ? '✓ planned on ' : 'fits '}${esc((PL && PL.name) || 'your ship')}</span>${stock ? '' : `<button class="plan" onclick="compareShop('${f.it.class_name}')" title="compare with what is equipped in the matching slot">⇄ compare</button>`}${done || stock ? '' : `<button class="plan" onclick="planItem('${f.it.class_name}')">＋ plan</button>`}`;
   };
@@ -942,9 +947,11 @@ function renderShops() {
     if (!kind) return `<tr><td>${esc(i.name)}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
     const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
     if (!shLoaded(kind) && !SHWANT.has(kind) && !SHTRIED.has(kind)) { SHTRIED.add(kind); setTimeout(() => shLoad(kind), 0); }   // load the catalogue as soon as such rows are shown, so fit / compare / plan appear without expanding
-    const info = it ? (kind === 'Gun' ? `<small>S${it.size} · ${num(it.dps)} dps</small>` : `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}`) : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
+    const info = it ? `<small>S${it.size}${shHead(kind, it) ? ' · ' + shHead(kind, it) : ''}</small> ${it.class ? cbadge(it) : (it.grade ? '<span class="grd">Grade ' + esc(it.grade) + '</span>' : '')}` : (SHWANT.has(kind) || !shLoaded(kind) ? '<small>loading…</small>' : '<small class="dim" title="This item is not in the wiki catalogue yet (the wiki data is for an older game version)">no wiki data</small>');
     return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? shDetail(kind, it, i.name) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
   }).join('');
+  const SHUNIT = {Shield: 'HP', PowerPlant: 'seg', Cooler: 'seg', QuantumDrive: 'Mm/s'};
+  const shHead = (kind, it) => { if (kind === 'Gun') return it.dps != null ? num(it.dps) + ' dps' : ''; const K = CKIND[kind]; if (!K || !it.s) return ''; const c = K.cols[0], v = it.s[c[0]]; return v == null ? '' : c[2](v) + ' ' + (SHUNIT[kind] || ''); };
   const shDetail = (kind, it, name) => {
     const f = fitFor(name), eq = f && catItem(f.slots[0].stock), cmp = f && !f.slots.some(sp => sp.stock === it.class_name) ? `<button class="plan" onclick="compareShop('${it.class_name}')">⇄ compare with equipped</button>` : '';
     if (kind !== 'Gun') return cdetail(it, eq && eq.kind === it.kind ? eq : null) + cmp;
@@ -1110,18 +1117,24 @@ function shoppingList() {
   }
   return `<div class="pcard shoplist"><h3 class="pgh">${HUD.icon('cash')}Shopping list<small>${rows.length} part${rows.length === 1 ? '' : 's'} · ${total ? num(total) + ' aUEC at cheapest' : '—'}</small></h3>${list}${stops}</div>`;
 }
-function fitFor(name) {
-  if (!PL || PL.state !== 'ok') return null;
+function itemByName(name) {
   const lc = String(name).toLowerCase(); let it = null;
   for (const z in WCAT) it = it || ((WCAT[z] || {}).items || []).find(i => i.name.toLowerCase() === lc);
   for (const k in CCAT) it = it || ((CCAT[k] || {}).items || []).find(i => i.name.toLowerCase() === lc);
+  return it;
+}
+const slotsOfKind = it => !PL || PL.state !== 'ok' || !it ? [] : CKIND[it.kind] ? (PL.components || []).filter(c => c.type === it.kind) : PL.spots;
+function fitFor(name) {
+  if (!PL || PL.state !== 'ok') return null;
+  const it = itemByName(name);
   if (!it) return null;
   const slots = CKIND[it.kind] ? (PL.components || []).filter(c => c.type === it.kind && c.editable && it.size >= c.min && it.size <= c.max) : PL.spots.filter(sp => sp.editable && it.size >= sp.min && it.size <= sp.max);
   return slots.length ? {it, slots} : null;
 }
 function compareShop(cls) {
-  const it = catItem(cls), f = it && fitFor(it.name); if (!f) return;
-  const slot = f.slots.find(sp => sp.stock !== cls) || f.slots[0];
+  const it = catItem(cls); if (!it) return;
+  const f = fitFor(it.name), slots = f ? f.slots : slotsOfKind(it); if (!slots.length) return;
+  const slot = slots.find(sp => sp.stock !== cls) || slots[0];
   openCompare(slot.stock, cls, tidy(slot.label));
 }
 function planItem(cls) {
