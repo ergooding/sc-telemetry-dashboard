@@ -423,3 +423,4 @@ body.demo .demobar{display:flex}body.demo{padding-bottom:30px}
 .demobar .dtxt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.demobar button{margin-left:0;flex:none}
 
 .fit.no{border-color:#35606f;color:var(--dim)}.shtab small.dim{color:var(--dim)}
+html{scrollbar-gutter:stable;overflow-y:scroll}
