@@ -503,7 +503,7 @@ const HUD = (() => {
     return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${df}${tl}${sig}</div>`;
   }
 
-  // ------------------------------------------------------------------ compare two parts (equipped vs candidate)
+  // ------------------------------------------------------------------ compare two parts (a = the one being considered, b = what it is measured against)
   const WSTATS = [['Burst DPS', 'dps', v => compact(v)], ['Sustained (60 s)', 'sustained', v => compact(v)], ['Alpha / shot', 'alpha', v => v.toFixed(1)], ['Fire rate', 'rpm', v => compact(v) + ' rpm'],
     ['Range', 'range', v => compact(v) + ' m'], ['Projectile speed', 'speed', v => compact(v) + ' m/s'], ['Ammo capacity', 'ammo', v => compact(v)]];
   function compare(a, b, o = {}) {
@@ -516,16 +516,16 @@ const HUD = (() => {
     const rows = defs.map(([label, get, fmt, inv]) => {
       const x = get(a), y = get(b); if (x == null && y == null) return '';
       if (x == null || y == null) return `<div class="cmprow"><small>${label}</small><div class="cmpb"><span>${x == null ? '—' : fmt(x)}</span></div><div class="cmpb"><span>${y == null ? '—' : fmt(y)}</span></div><em class="same">n/a</em></div>`;
-      const hi = Math.max(x || 0, y || 0) || 1, d = (y || 0) - (x || 0), pct = x ? d / x * 100 : null, good = inv ? d < 0 : d > 0, same = Math.abs(d) < 1e-9 || (pct != null && Math.abs(pct) < .05);
+      const hi = Math.max(x || 0, y || 0) || 1, d = (x || 0) - (y || 0), pct = y ? d / y * 100 : null, good = inv ? d < 0 : d > 0, same = Math.abs(d) < 1e-9 || (pct != null && Math.abs(pct) < .05);
       if (!same) good ? better++ : worse++;
       const cls = same ? 'same' : good ? 'good' : 'badc', tone = same ? 'cy' : good ? 'ok' : 'bad';
       return `<div class="cmprow"><small>${label}</small>
-        <div class="cmpb"><span>${x == null ? '—' : fmt(x)}</span>${bar({v: x == null ? 0 : x / hi, segs: 20, h: 7, force: 'cy'})}</div>
-        <div class="cmpb"><span>${y == null ? '—' : fmt(y)}</span>${bar({v: y == null ? 0 : y / hi, segs: 20, h: 7, force: tone})}</div>
+        <div class="cmpb"><span>${x == null ? '—' : fmt(x)}</span>${bar({v: x == null ? 0 : x / hi, segs: 20, h: 7, force: tone})}</div>
+        <div class="cmpb"><span>${y == null ? '—' : fmt(y)}</span>${bar({v: y == null ? 0 : y / hi, segs: 20, h: 7, force: 'cy'})}</div>
         <em class="${cls}">${same ? '=' : (d > 0 ? '+' : '−') + (pct != null ? Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 1 : 0) + '%' : fmt(Math.abs(d)))}</em></div>`;
     }).join('');
-    const head = (it, tag) => `<div class="cmph"><small>${tag}</small><b>${esc2(it.name)}</b><span>S${it.size} · ${it.class ? esc2(it.class) + ' · ' : ''}${it.grade ? 'Grade ' + esc2(it.grade) : esc2(it.maker || '')}</span></div>`;
-    return `<div class="cmp"><div class="cmphead"><div class="cmpl"></div>${head(a, o.aTag || 'EQUIPPED')}${head(b, o.bTag || 'COMPARING')}<div></div></div>${rows}
+    const head = (it, tag, pickHtml) => `<div class="cmph"><small>${tag}</small>${pickHtml || `<b>${esc2(it.name)}</b>`}<span>S${it.size} · ${it.class ? esc2(it.class) + ' · ' : ''}${it.grade ? 'Grade ' + esc2(it.grade) : esc2(it.maker || '')}</span></div>`;
+    return `<div class="cmp"><div class="cmphead"><div class="cmpl"></div>${head(a, o.aTag || 'CONSIDERING', o.aPick)}${head(b, o.bTag || 'EQUIPPED', o.bPick)}<div></div></div>${rows}
       <div class="cmpsum">${icon(o.icon || 'gear')}<b class="good">${better} better</b> · <b class="badc">${worse} worse</b>${o.note ? ' · ' + esc2(o.note) : ''}</div></div>`;
   }
   return {icon, ICONS, component, compare, armorTiles, onfoot, locale, arc, bar, compass, shieldShip, svg, tile, ship, power, shields, quantum, vitals};

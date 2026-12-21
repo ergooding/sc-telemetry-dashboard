@@ -1234,23 +1234,53 @@ function fitFor(name) {
   const slots = CKIND[it.kind] ? (PL.components || []).filter(c => c.type === it.kind && c.editable && it.size >= c.min && it.size <= c.max) : PL.spots.filter(sp => sp.editable && it.size >= sp.min && it.size <= sp.max);
   return slots.length ? {it, slots} : null;
 }
-function compareShop(cls) {
-  const it = catItem(cls); if (!it) return;
-  const f = fitFor(it.name), slots = f ? f.slots : slotsOfKind(it); if (!slots.length) return;
-  const slot = slots.find(sp => sp.stock !== cls) || slots[0];
-  openCompare(slot.stock, cls, tidy(slot.label));
-}
 function planItem(cls) {
   const it = catItem(cls); const f = it && fitFor(it.name); if (!f) return;
   const slot = f.slots.find(sp => pick(sp) !== cls); if (!slot) return;
   PICKS[slot.port_id] = cls; ctxToast(`Planned ${it.name} in ${tidy(slot.label)} on ${PL.name || SEL}`); renderPlanner(); renderShops();
 }
-// ---- compare: equipped (stock) part vs another
-function openCompare(equipped, other, slotLabel) {
-  const a = catItem(equipped), b = catItem(other); if (!a || !b) { ctxToast('catalogue data for one of the parts is still loading'); return; }
-  const ic = KICON[a.kind] || weaponInfo(a.class_name).type;
-  $('cmpt').textContent = 'Compare' + (slotLabel ? ' · ' + slotLabel : '');
-  $('cmpbody').innerHTML = HUD.compare(a, b, {icon: ic, note: a.size !== b.size ? 'different sizes' : ''});
+// ---- compare: the part being considered (left) against what is fitted, or any other part (right). Both can be changed.
+let CMP = null;
+const cmpGroup = it => CKIND[it.kind] ? it.kind : 'Gun';
+function cmpPool(it) {
+  const k = cmpGroup(it), all = k === 'Gun' ? Object.values(WCAT).flatMap(c => (c && c.items) || []) : Object.keys(CCAT).filter(x => x.startsWith(k + ':')).flatMap(x => CCAT[x].items || []);
+  const slots = slotsOfKind(it).filter(sp => sp.editable), by = new Map();
+  for (const i of all) if (!slots.length || i.class_name === it.class_name || slots.some(sp => i.size >= sp.min && i.size <= sp.max)) by.set(i.class_name, i);
+  const key = i => k === 'Gun' ? i.dps || 0 : ckey(i, k);
+  return [...by.values()].sort((a, b) => (b.size - a.size) || (key(b) - key(a)));
+}
+const cmpFits = (sp, it) => !!sp && sp.editable && it.size >= sp.min && it.size <= sp.max;
+function compareShop(cls) {
+  const it = catItem(cls); if (!it) return;
+  const slots = slotsOfKind(it); if (!slots.length) return;
+  const slot = slots.find(sp => cmpFits(sp, it) && sp.stock !== cls) || slots.find(sp => cmpFits(sp, it)) || slots.find(sp => sp.stock !== cls) || slots[0];
+  CMP = {cand: cls, base: slot.stock, port: slot.port_id};
+  drawCompare();
+}
+function cmpCand(cls) {
+  const it = catItem(cls); if (!it) return;
+  CMP.cand = cls;
+  // measuring against a slot the new part cannot go in: move to one it can
+  const slots = slotsOfKind(it), cur = slots.find(sp => sp.port_id === CMP.port);
+  if (CMP.port && !cmpFits(cur, it)) { const next = slots.find(sp => cmpFits(sp, it)); if (next) { CMP.port = next.port_id; CMP.base = next.stock; } }
+  drawCompare();
+}
+function cmpBase(v) { const [port, cls] = v.split('|'); CMP.port = port; CMP.base = cls; drawCompare(); }
+function drawCompare() {
+  const a = catItem(CMP.cand), b = catItem(CMP.base); if (!a || !b) { ctxToast('catalogue data for one of the parts is still loading'); return; }
+  const k = cmpGroup(a), stat = i => k === 'Gun' ? num(i.dps) + ' dps' : CKIND[k].cols[0][2](i.s[CKIND[k].cols[0][0]]);
+  const label = i => `${esc(i.name)} · S${i.size}${i.grade ? ' ' + esc(i.grade) : ''} · ${stat(i)}`, pool = cmpPool(a), slots = slotsOfKind(a);
+  // one entry per distinct fitted part, named by the first slot that holds it
+  const fitted = new Map();
+  for (const sp of slots) { if (!catItem(sp.stock)) continue; const e = fitted.get(sp.stock) || {sp, n: 0}; if (sp.port_id === CMP.port) e.sp = sp; e.n++; fitted.set(sp.stock, e); }
+  const onShip = [...fitted].map(([cls, e]) => { const i = catItem(cls), sel = cls === CMP.base && !!CMP.port; return `<option value="${e.sp.port_id}|${cls}" ${sel ? 'selected' : ''}>${label(i)} (${e.n > 1 ? '×' + e.n : esc(tidy(e.sp.label))})</option>`; }).join('');
+  const others = pool.map(i => `<option value="|${i.class_name}" ${!CMP.port && i.class_name === CMP.base ? 'selected' : ''}>${label(i)}</option>`).join('');
+  const aPick = `<select onchange="cmpCand(this.value)">${pool.map(i => `<option value="${i.class_name}" ${i.class_name === CMP.cand ? 'selected' : ''}>${label(i)}</option>`).join('')}</select>`;
+  const bPick = `<select onchange="cmpBase(this.value)">${onShip ? `<optgroup label="On your ${esc((PL && PL.name) || 'ship')}">${onShip}</optgroup>` : ''}<optgroup label="Any other">${others}</optgroup></select>`;
+  const slot = slots.find(sp => sp.port_id === CMP.port), price = a.price;
+  $('cmpt').textContent = 'Compare' + (slot ? ' · ' + tidy(slot.label) : '');
+  $('cmpbody').innerHTML = HUD.compare(a, b, {icon: KICON[a.kind] || weaponInfo(a.class_name).type, aPick, bPick, bTag: CMP.port ? 'EQUIPPED (STOCK)' : 'COMPARED WITH',
+    note: slot && !cmpFits(slot, a) ? (slot.editable ? 'does not fit this slot' : 'this slot is fixed') : a.size !== b.size ? 'different sizes' : ''});
   $('cmpm').classList.add('on');
 }
 function closeCompare() { $('cmpm').classList.remove('on'); }
