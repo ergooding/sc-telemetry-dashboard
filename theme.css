@@ -437,3 +437,48 @@ html{scrollbar-gutter:stable;overflow-y:scroll}
 .l2 .srail .fitted{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 2px}.l2 .srail .fitted small{color:var(--dim)}
 .l2 .shtab tr.on td{background:rgba(56,232,255,.12)}
 .vs{margin-left:8px;font-size:11px;color:var(--dim)}.vs.up{color:var(--ok)}.vs.down{color:var(--bad)}
+
+/* unified layout, other tabs */
+body.l2all .l2grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}
+body.l2all .srail{position:sticky;top:6px;max-height:calc(100vh - 20px);overflow:auto;border:1px solid #14586d;padding:8px 10px;margin-top:6px;background:rgba(8,20,30,.9)}
+body.l2all .srail .pdet{border:0;padding:0;margin:0;background:none}
+body.l2all .srail .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+body.l2all .srail .pgh{margin-top:4px}
+/* ships as a compact strip */
+body.l2all .shiptiles{display:flex;flex-wrap:wrap;gap:6px}
+body.l2all .shiptiles .tile{width:170px}
+body.l2all .shiptiles .tile .ico{width:24px;height:24px}
+/* controls: categories left, the chosen category's actions beside them */
+body.l2all #groups{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}
+body.l2all #groups .cattiles{margin-top:0}
+body.l2all #groups .catpanels{max-height:calc(100vh - 210px);overflow:auto}
+body.l2all #groups .catpanels .grp:first-child,body.l2all #groups .catpanels .grp{margin:0 0 8px}
+/* pilot: status left, situation and contract right */
+body.l2all .panel[data-panel="pilot"].active{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;align-items:start}
+body.l2all .panel[data-panel="pilot"] #c-foot{grid-column:1;grid-row:1/4}
+body.l2all .panel[data-panel="pilot"] #c-locale2,body.l2all .panel[data-panel="pilot"] #c-contract{grid-column:2}
+/* housekeeping tabs sit at the right */
+body.l2all .tab[data-id="data"]{margin-left:auto}
+/* fit the whole hangar on one screen: icons beside text in the ship strip, slightly tighter part tiles */
+body.l2all .shiptiles .tile{display:grid;grid-template-columns:28px 1fr;column-gap:8px;align-items:center;text-align:left;padding:4px 22px 4px 18px;width:auto;min-width:190px}
+body.l2all .shiptiles .tile .ico{grid-row:1/4;margin:0}
+body.l2all .shiptiles .tile b{margin:0}
+body.l2all .pcols{gap:8px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+body.l2all .pcols .ptiles{grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:5px}
+body.l2all .pcols .ptiles .tile{padding:4px 3px}
+body.l2all .pcols .ptiles .tile .ico{width:28px;height:28px}
+body.l2all .pcols .pcard{margin-top:6px}
+body.l2all .pcols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+body.l2all .panel[data-panel="pilot"] #c-locale2{min-width:0;overflow:hidden}
+body.l2all .panel[data-panel="pilot"] #c-locale2 *{overflow-wrap:anywhere}
+body.l2all .panel[data-panel="hangar"] .card{margin-bottom:0}
+body.l2all #hview{margin-bottom:4px}
+body.l2all .srail .offer{flex-wrap:wrap;gap:2px 8px}body.l2all .srail .offer>b{min-width:0}body.l2all .srail .offer>span{flex:1 1 100%;order:3}body.l2all .srail .offer button{margin-left:auto}
+/* components: defence beside propulsion, power underneath, so the column is no taller than the weapons */
+body.l2all .pcols>.pcol:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px;align-content:start}
+body.l2all .pcols>.pcol:nth-child(2)>.pcard{margin:0}
+body.l2all .pcols>.pcol:nth-child(2)>.pcard:nth-child(2){grid-column:1/-1;order:3}
+body.l2all .pcols>.pcol:nth-child(2)>.pcard:nth-child(2),body.l2all .pcols>.pcol:nth-child(2)>.pcard:nth-child(3){display:flex;flex-wrap:wrap;column-gap:14px;align-content:start}
+body.l2all .pcols>.pcol:nth-child(2)>.pcard>.pgh{flex:1 1 100%}
+body.l2all .pcols>.pcol:nth-child(2) .prow{flex:1 1 40%;min-width:92px}
+body.l2all .pcols>.pcol:nth-child(2)>.pcard{padding-bottom:6px}
