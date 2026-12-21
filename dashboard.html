@@ -781,9 +781,9 @@ const TABS = [
   {id: 'flight', label: 'Flight'}, {id: 'hangar', label: 'Hangar'}, {id: 'shops', label: 'Shops'},
   {id: 'pilot', label: 'Pilot'}, {id: 'mission', label: 'Mission'}, {id: 'controls', label: 'Controls'}, {id: 'data', label: 'Log & data'}, {id: 'settings', label: 'Settings'}];
 if (/[?&]privacy=1/.test(location.search)) document.body.classList.add('privacy');
-// trial unified layout: main content left, one detail panel right. ?layout=2 turns it on, ?layout=1 off; remembered.
-{ const m = location.search.match(/[?&]layout=(\d)/); if (m) { try { localStorage.setItem('layout', m[1]); } catch (e) {} } }
-const L2 = (() => { try { return localStorage.getItem('layout') === '2'; } catch (e) { return /[?&]layout=2/.test(location.search); } })();
+// unified layout (main content left, one detail panel right) is the default. ?layout=1 returns to the old one, ?layout=2 back; remembered.
+{ const m = location.search.match(/[?&]layout=([12])/); if (m) { try { localStorage.setItem('classic', m[1] === '1' ? '1' : ''); } catch (e) {} } }
+const L2 = (() => { try { return localStorage.getItem('classic') !== '1'; } catch (e) { return !/[?&]layout=1/.test(location.search); } })();
 if (L2) {
   document.body.classList.add('l2all');
   const mi = TABS.findIndex(t => t.id === 'mission'); if (mi >= 0) TABS.splice(mi, 1);   // the contract card moves to Pilot

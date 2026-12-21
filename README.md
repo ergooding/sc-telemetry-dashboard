@@ -25,7 +25,7 @@ Next time, just double-click `start.bat` while the game is running.
 | ![Shops](docs/shops.png) **Shops**: station shop prices, for your location or any other. | ![Pilot](docs/pilot.png) **Pilot**: health, oxygen and the environment around you. |
 | ![Controls](docs/controls.png) **Controls**: optional buttons that press in-game actions, one click at a time. | ![Settings](docs/settings.png) **Settings**: your passphrase and token. They stay on your PC. |
 
-The dashboard follows what you're doing and switches tab for you. You can turn that off at the top.
+The dashboard follows what you're doing and switches tab for you. You can turn that off at the top. Click a part, item or weapon and its details open in the panel on the right. Prefer the previous layout? Add `?layout=1` to the address (`?layout=2` switches back).
 
 ## No game running? Try demo mode
 
