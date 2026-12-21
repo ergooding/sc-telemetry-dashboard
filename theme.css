@@ -361,3 +361,4 @@ body.demo .demobar{display:block}.demobar button{margin-left:10px;padding:1px 8p
 body.demo header{border-bottom-color:#7a5510}
 #c-set-demo h2 small{color:var(--dim);letter-spacing:1px;margin-left:6px}
 body.demo .demotog{color:var(--warn)}
+.hero-lamps{margin:8px auto 0;max-width:340px}

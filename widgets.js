@@ -196,7 +196,7 @@ const HUD = (() => {
         ${st && st.speed_scm ? `<div class="subline">SCM ${num(st.speed_scm)} m/s · MAX ${num(st.speed_max)} m/s <span>(stock)</span></div>` : ''}
       </div>
       <div class="hcol center">${shieldShip({faces, hull: g(V + 'health'), size: 205, powered: pwr})}
-        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div>${SP && SP.state === 'ok' && SP.armor ? `<div class="subline">ARMOUR ${compact(SP.armor.armor_hp)} HP${DMGT.map(([k, l]) => SP.armor.takes && SP.armor.takes[k] != null && Math.abs(SP.armor.takes[k] - 1) > .01 ? ' · ' + l.slice(0, 4).toLowerCase() + ' ' + (SP.armor.takes[k] < 1 ? '−' : '+') + Math.abs(Math.round((1 - SP.armor.takes[k]) * 100)) + '%' : '').join('')}</div>` : ''}</div>
+        <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div>${SP && SP.state === 'ok' && SP.armor ? `<div class="subline">ARMOUR ${compact(SP.armor.armor_hp)} HP${DMGT.map(([k, l]) => SP.armor.takes && SP.armor.takes[k] != null && Math.abs(SP.armor.takes[k] - 1) > .01 ? ' · ' + l.slice(0, 4).toLowerCase() + ' ' + (SP.armor.takes[k] < 1 ? '−' : '+') + Math.abs(Math.round((1 - SP.armor.takes[k]) * 100)) + '%' : '').join('')}</div>` : ''}${annun(c)}</div>
       <div class="hcol rcol">
         <div class="rtop">
           <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL', size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL', size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
@@ -256,9 +256,16 @@ const HUD = (() => {
     if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none('No data');
     const P = V + 'power.', names = [['powerplants', 'POWERPLANT'], ['engines', 'ENGINES'], ['weapons', 'WEAPONS'], ['coolers', 'COOLERS'], ['life_support', 'LIFE SUPPORT'], ['gravity_generators', 'GRAVITY'], ['sensors', 'SENSORS'], ['shield_generators', 'SHIELD GEN'], ['shield_emitters', 'SHIELD EMIT']];
     const tiles = names.map(([k, l]) => { const on = g(P + k); return on == null ? '' : `<div class="pw ${on ? 'cy' : 'bad'}" title="${l}: ${on ? 'online' : 'OFFLINE'}">${svg(k, {}, !on)}<span>${l}</span></div>`; }).join('');
+    return `<div class="pws" title="Pip allocation is not exposed by the API, only on/off per group">${tiles}</div>`;
+  }
+
+  /** Annunciator lamps (PWR, WPN, THR, SHLD, COOL, QDRV, RADR, PROX, HIT, MISL) as a compact strip for the ship status. */
+  function annun(c) {
+    const { g } = c;
+    if (!c.has(V + 'annunciators.')) return '';
     const A = V + 'annunciators.', an = [['pwr', 'PWR'], ['wpn', 'WPN'], ['thr', 'THR'], ['shld', 'SHLD'], ['cool', 'COOL'], ['qdrv', 'QDRV'], ['radr', 'RADR'], ['prox', 'PROX'], ['hit', 'HIT'], ['misl', 'MISL']];
     const lamps = an.map(([k, l]) => { const s = stripEnum(g(A + k), 'ANNUNCIATOR_STATE_'); return `<div class="lamp ${s}" title="${l}: ${s || 'n/a'}"><i></i>${l}</div>`; }).join('');
-    return `<div class="pws" title="Pip allocation is not exposed by the API, only on/off per group">${tiles}</div><div class="lamps mini">${lamps}</div>`;
+    return `<div class="lamps mini hero-lamps">${lamps}</div>`;
   }
 
   function shields(c) {
