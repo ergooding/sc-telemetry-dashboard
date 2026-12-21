@@ -454,7 +454,8 @@ function render() {
   if (document.activeElement !== $('arm-min') && ST.arm_minutes != null) $('arm-min').value = String(ST.arm_minutes);
   $('harm').className = 'harm' + (ARMED && CONTROL ? ' on' : ''); $('harm').textContent = !CONTROL ? 'controls off' : ARMED ? 'controls armed' : 'controls disarmed'; $('harm').disabled = !CONTROL;
   document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
-  $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}) · personal details replaced · nothing is sent to the game <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
+  $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}${ST.demo_paused ? ' · PAUSED' : ''}) · personal details replaced · nothing is sent to the game <button onclick="demoPause(${!ST.demo_paused})">${ST.demo_paused ? '▶ resume' : '⏸ pause'}</button> <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
+  document.body.classList.toggle('dpaused', !!(ST.demo && ST.demo_paused));
 
   const inVeh = has('vehicle.');
   sesUpdate(); document.body.classList.toggle('combat', SX.eff === 'combat' && inVeh);
@@ -790,6 +791,7 @@ $('tabs').innerHTML = TABS.map((t, i) => `<button class="tab" data-id="${t.id}">
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) selectTab(b.dataset.id); });
 document.addEventListener('keydown', e => {
   if (e.target.matches('input,textarea,select') || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === ' ' && ST.demo && !e.target.matches('button')) { e.preventDefault(); demoPause(!ST.demo_paused); return; }
   const i = parseInt(e.key, 10) - 1; if (i >= 0 && i < TABS.length) selectTab(TABS[i].id);
 });
 function selectTab(id) {
@@ -1376,6 +1378,7 @@ async function demoPoll() {
   $('demo-go').textContent = DEMO.active ? 'Stop demo' : 'Start demo'; $('demo-go').disabled = !DEMO.active && !DEMO.files.length;
   $('demo-stat').innerHTML = DEMO.active ? `<span class="warnc">● replaying ${esc(DEMO.active)} · ${DEMO.speed}× · ${Math.round((DEMO.pos || 0) * 100)}% through, then loops</span>` : (DEMO.files.length ? 'Not running.' : 'Record a session first: start the collector with the <code>--capture</code> option while you play.');
 }
+async function demoPause(p) { await post('/api/demo', {pause: p}); setTimeout(setPoll, 150); }
 async function demoHeader(on) {
   const cb = $('demotog'); cb.disabled = true;
   try {

@@ -325,6 +325,11 @@ def run_demo(path, speed, store, differ, stop):
         for frame, frac in read_frames(path):
             if stop.is_set():
                 return
+            while store.status.get("demo_paused") and not stop.is_set():  # paused: hold this frame, keep the feed looking fresh
+                store.status["last_frame_ts"] = time.time()
+                stop.wait(0.2)
+            if stop.is_set():
+                return
             gt = frame.header.game_time_unix_ms
             if prev is not None and gt > prev:
                 if stop.wait(min((gt - prev) / 1000.0 / speed, 1.0)):
@@ -367,7 +372,7 @@ class StreamCtl:
     def start_demo(self, path, speed):
         with self.lock:
             self.stop()
-            self.store.status.update(needs_setup=False, demo=path.name, demo_speed=speed)
+            self.store.status.update(needs_setup=False, demo=path.name, demo_speed=speed, demo_paused=False)
             self.sstop = threading.Event()
             self.thread = threading.Thread(target=run_demo, daemon=True, args=(path, speed, self.store, self.differ, self.sstop))
             self.thread.start()
@@ -378,7 +383,7 @@ class StreamCtl:
             self.thread.join(timeout=8)
         self.thread = self.sstop = None
         self.store.stub = None
-        self.store.status.update(connected=False, demo=None, demo_pos=None)
+        self.store.status.update(connected=False, demo=None, demo_pos=None, demo_paused=False)
 
 
 def wiki_watch(store, stop):
@@ -624,7 +629,7 @@ def make_handler(store, port):
                 else:
                     self._json(store.uex.view(location_names(store.state), q.get("place") or None))
             elif u.path == "/api/demo":
-                self._json({"active": store.status.get("demo"), "speed": store.status.get("demo_speed"), "pos": store.status.get("demo_pos"),
+                self._json({"active": store.status.get("demo"), "speed": store.status.get("demo_speed"), "pos": store.status.get("demo_pos"), "paused": bool(store.status.get("demo_paused")),
                             "files": demo_files(store.out_dir)})
             elif u.path == "/api/shops/find":
                 names = [n for n in (q.get("names") or "").split("|") if n][:40]
@@ -690,6 +695,9 @@ def make_handler(store, port):
                 return self._json({"ok": ok, "message": msg}, 200 if ok else 429)
             if u.path == "/api/demo":
                 st = store.settings
+                if "pause" in body and not body.get("on") and store.status.get("demo"):
+                    store.status["demo_paused"] = bool(body["pause"])
+                    return self._json({"ok": True, "paused": store.status["demo_paused"]})
                 if body.get("on"):
                     name = str(body.get("file", ""))
                     if not re.fullmatch(r"frames-[0-9-]+\.bin", name) or not (Path(store.out_dir) / name).is_file():

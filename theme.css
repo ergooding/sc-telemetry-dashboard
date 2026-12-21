@@ -401,3 +401,5 @@ body.combat #c-locale,body.combat #c-ifcs{align-self:start}
 .harm.on{color:var(--warn);border-color:var(--warn);box-shadow:0 0 8px rgba(255,170,40,.25)}
 
 .wpips i.warn{background:var(--warn)}#wtip .wst .warn{color:var(--warn)}
+
+body.dpaused .demobar{color:var(--warn)}body.dpaused .demobar::before{content:'⏸ ';}
