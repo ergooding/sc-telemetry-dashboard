@@ -908,7 +908,8 @@ async function shLoad(kind) {
   }
   SHWANT.delete(kind);
 }
-function shToggle(kind, name) { const k = kind + '|' + name; SHX.has(k) ? SHX.delete(k) : SHX.add(k); renderShops(); if (SHX.has(k)) shLoad(kind); }
+const L2 = /[?&]layout=2/.test(location.search);   // trial layout for Shops: compact selectors, one detail panel on the right
+function shToggle(kind, name) { const k = kind + '|' + name, had = SHX.has(k); if (L2) SHX.clear(); had ? SHX.delete(k) : SHX.add(k); renderShops(); if (SHX.has(k)) shLoad(kind); }
 function renderShops() {
   const el = $('c-shops'), d = SH;
   const hold = (el.querySelector('#shq') || {}).value;
@@ -943,12 +944,23 @@ function renderShops() {
     const done = f.slots.some(sp => pick(sp) === f.it.class_name), stock = f.slots.some(sp => sp.stock === f.it.class_name);
     return ` <span class="fit${done ? ' done' : ''}" title="${esc(tidy(f.slots[0].label))}${f.slots.length > 1 ? ' and ' + (f.slots.length - 1) + ' more' : ''}">${stock ? 'stock on ' : done ? '✓ planned on ' : 'fits '}${esc((PL && PL.name) || 'your ship')}</span>${stock ? '' : `<button class="plan" onclick="compareShop('${f.it.class_name}')" title="compare with what is equipped in the matching slot">⇄ compare</button>`}${done || stock ? '' : `<button class="plan" onclick="planItem('${f.it.class_name}')">＋ plan</button>`}`;
   };
+  let rail = '', railKind = null;
+  const statOf = (kind, it) => !it ? null : kind === 'Gun' ? it.dps : (CKIND[kind] && it.s ? it.s[CKIND[kind].cols[0][0]] : null);
+  const vsFitted = (kind, it) => { if (!L2 || !it) return ''; const f = fitFor(it.name); if (!f) return ''; const sp = f.slots[0], eq = catItem(pick(sp) || sp.stock), a = statOf(kind, it), b = statOf(kind, eq); if (a == null || b == null || eq.class_name === it.class_name) return ''; const d = a - b; return ` <span class="vs ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" title="compared with ${esc(eq.name)} in ${esc(tidy(sp.label))}">${d > 0 ? '▲ ' : d < 0 ? '▼ ' : '= '}${d ? num(Math.abs(Math.round(d * 10) / 10)) : 'same'}</span>`; };
+  const fittedPanel = kind => {
+    if (!PL || PL.state !== 'ok' || !kind) return '<div class="empty">Select an item (▸) to see its full stats here.</div>';
+    const slots = kind === 'Gun' ? PL.spots || [] : (PL.components || []).filter(c => c.type === kind), by = new Map();
+    for (const sp of slots) { const it = catItem(pick(sp) || sp.stock); if (!it) continue; const g = by.get(it.class_name) || by.set(it.class_name, {it, n: 0}).get(it.class_name); g.n++; }
+    return `<h3>Fitted on ${esc(PL.name || 'your ship')}</h3>` + ([...by.values()].map(g => `<div class="fitted"><b>${g.n}× ${esc(g.it.name)}</b><small>S${g.it.size}${shHead(kind, g.it) ? ' · ' + shHead(kind, g.it) : ''}</small></div>${shDetail(kind, g.it, g.it.name)}`).join('') || '<div class="empty">Nothing of this type is fitted.</div>');
+  };
   const rowsFor = (its, kind, hasSell) => its.map(i => {
     if (!kind) return `<tr><td>${esc(i.name)}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
     const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
     if (!shLoaded(kind) && !SHWANT.has(kind) && !SHTRIED.has(kind)) { SHTRIED.add(kind); setTimeout(() => shLoad(kind), 0); }   // load the catalogue as soon as such rows are shown, so fit / compare / plan appear without expanding
     const info = it ? `<small>S${it.size}${shHead(kind, it) ? ' · ' + shHead(kind, it) : ''}</small> ${it.class ? cbadge(it) : (it.grade ? '<span class="grd">Grade ' + esc(it.grade) + '</span>' : '')}` : (SHWANT.has(kind) || !shLoaded(kind) ? '<small>loading…</small>' : '<small class="dim" title="This item is not in the wiki catalogue yet (the wiki data is for an older game version)">no wiki data</small>');
-    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? shDetail(kind, it, i.name) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
+    railKind = railKind || kind;
+    if (L2 && open) rail = `<h3>${esc(i.name)}</h3><div class="fitted">${info}<small>${fmt(i.buy)} aUEC</small></div>${it ? shDetail(kind, it, i.name) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching…' : 'Not found in the wiki catalogue.') + '</div>'}`;
+    return `<tr class="${L2 && open ? 'on' : ''}"><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}${vsFitted(kind, it)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open && !L2 ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? shDetail(kind, it, i.name) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
   }).join('');
   const SHUNIT = {Shield: 'HP', PowerPlant: 'seg', Cooler: 'seg', QuantumDrive: 'Mm/s'};
   const shHead = (kind, it) => { if (kind === 'Gun') return it.dps != null ? num(it.dps) + ' dps' : ''; const K = CKIND[kind]; if (!K || !it.s) return ''; const c = K.cols[0], v = it.s[c[0]]; return v == null ? '' : c[2](v) + ' ' + (SHUNIT[kind] || ''); };
@@ -981,7 +993,11 @@ function renderShops() {
       else list += '<div class="empty">Pick a category to see prices.</div>';
     } else list += '<div class="empty">Pick a shop.</div>';
   }
-  el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + meta + picker + `<div class="ctl"><input type="text" id="shq" placeholder="search every shop here, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>` + (list || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.'));
+  const search = `<div class="ctl"><input type="text" id="shq" placeholder="search every shop here, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>`, body = list || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.');
+  el.classList.toggle('l2', L2);
+  el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + (L2
+    ? `<div class="l2bar">${picker}${search}${meta}</div><div class="l2grid"><div class="l2main">${body}</div><aside class="srail">${rail || fittedPanel(railKind)}</aside></div>`
+    : meta + picker + search + body);
   const inp = el.querySelector('#shq'); inp.addEventListener('input', () => { SHQ = inp.value; renderShops(); const n = $('shq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
 }
 
