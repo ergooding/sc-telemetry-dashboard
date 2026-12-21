@@ -311,7 +311,7 @@ function pushSample(arr, t, v, win, every) { if (v == null) return; const l = ar
 function sesUpdate() {
   const gt = g('header.game_time_unix_ms');
   if (!ST.connected || !has('vehicle.') || gt == null) { SX.t = 0; SX.faces = []; SX.eff = 'flight'; return; }
-  if (SX.t && gt < SX.t) { SX.t = 0; SX.faces = []; SX.h2 = []; SX.qf = []; SX.sl = []; }   // replay looped or a new session
+  if (SX.t && gt < SX.t) { SX.t = 0; SX.faces = []; SX.h2 = []; SX.qf = []; SX.sl = []; SX.trig = 0; SX.mode = 'flight'; SES.lastHit = 0; }   // replay looped or a new session
   const dt = SX.t && gt - SX.t < 5000 ? (gt - SX.t) / 1000 : 0, V = 'vehicle.state.', I = V + 'flight.instruments.';
   if (!SES.t0) SES.t0 = gt;
   const addHit = face => { if (gt - SES.lastHit > 2000) SES.hits++; SES.lastHit = gt; SX.trig = gt; if (face != null) SES.hitFace = face; };
