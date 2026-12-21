@@ -27,6 +27,12 @@ Next time, just double-click `start.bat` while the game is running.
 
 The dashboard follows what you're doing and switches tab for you. You can turn that off at the top.
 
+## No game running? Try demo mode
+
+Start the collector with `--capture` while you play and it records your session. Later, open **Settings → Demo mode**
+(or start with `--demo`) to replay a recording as if it were live. Your player name and balance are replaced, nothing is
+sent to the game, and your hangar log is left alone.
+
 ## Good to know
 
 - **Unofficial fan tool.** Not affiliated with CIG, UEX or the Star Citizen Wiki.

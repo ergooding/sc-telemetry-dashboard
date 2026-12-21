@@ -355,3 +355,8 @@ button.plan{margin-left:6px}
 .cmpb{display:flex;flex-direction:column;gap:2px}.cmpb span{font-size:12px;font-weight:600}.cmprow em{font-style:normal;text-align:right;font-weight:600}.cmprow em.same{color:var(--dim)}
 .cmpsum{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--dim)}.cmpsum .ico{width:20px;height:20px;color:var(--acc)}
 button.cmpbtn{padding:3px 10px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--acc);background:rgba(56,232,255,.1);color:var(--acc);cursor:pointer}
+
+.demobar{display:none;text-align:center;padding:4px 10px;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;background:rgba(122,85,16,.35);color:var(--warn);border-bottom:1px solid #7a5510}
+body.demo .demobar{display:block}.demobar button{margin-left:10px;padding:1px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--warn);background:none;color:var(--warn);cursor:pointer}
+body.demo header{border-bottom-color:#7a5510}
+#c-set-demo h2 small{color:var(--dim);letter-spacing:1px;margin-left:6px}

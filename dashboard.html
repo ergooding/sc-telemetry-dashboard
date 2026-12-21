@@ -92,6 +92,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
   <label class="auto" title="Switch tabs automatically when what you are doing changes (ship, on foot, EVA…). Your own tab choice sticks until the context changes."><input type="checkbox" id="auto" checked> follow context</label>
   <span id="hframes" style="margin-left:auto;color:var(--dim)"></span>
 </header>
+<div id="demobar" class="demobar"></div>
 <nav id="tabs"></nav>
 <div id="ctxtoast"></div>
 <div id="cmpm" class="cmpm" onclick="if(event.target===this)closeCompare()"><div class="cmpbox"><button class="x" onclick="closeCompare()" title="close (Esc)">×</button><h3 id="cmpt">Compare</h3><div id="cmpbody"></div></div></div>
@@ -149,6 +150,13 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
     <label class="fl">Bearer token<input type="password" id="set-uex" placeholder="paste the app's Bearer token" autocomplete="off" spellcheck="false"></label>
     <div class="setbtns"><button onclick="setTestUex()">Test token</button><button class="primary" onclick="setSave('uex')">Save token</button><button id="set-uex-clear" onclick="setClear('uex_token')">Remove token</button></div>
     <div class="setstat" id="set-uex-stat"></div>
+  </section>
+  <section class="card" id="c-set-demo">
+    <h2>Demo mode <small>no game needed</small></h2>
+    <p class="help">Replays a session you recorded earlier (the collector records one when started with <code>--capture</code>) as if it were a live feed, so you can try or develop the dashboard without the game. Your player name and balance are replaced, nothing is sent to the game, and your Hangar log is left alone. Controls need one live session first (to learn the action list).</p>
+    <div class="setbtns"><select id="demo-file"></select><select id="demo-speed"><option value="1">1× speed</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      <button class="primary" id="demo-go" onclick="demoToggle()">Start demo</button></div>
+    <div class="setstat" id="demo-stat"></div>
   </section>
   <section class="card" id="c-set-store">
     <h2>Storage</h2>
@@ -293,6 +301,8 @@ function render() {
   const fps = g('game.debug.fps');
   $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
+  document.body.classList.toggle('demo', !!ST.demo);
+  $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}) · personal details replaced · nothing is sent to the game <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
 
   const inVeh = has('vehicle.');
   trackQT(); loadQref();
@@ -1094,7 +1104,21 @@ function loadLoadout(id) { const l = LOS.find(x => x.id === id); if (!l) return;
 
 // ================= settings =================
 let SET = null, SETUP_SHOWN = false;
+let DEMO = null;
+async function demoPoll() {
+  try { DEMO = await (await fetch('/api/demo')).json(); } catch (e) { return; }
+  const sel = $('demo-file'), cur = sel.value;
+  if (sel.dataset.n !== String(DEMO.files.length)) { sel.innerHTML = DEMO.files.map(f => `<option value="${f.name}">${f.when} · ${f.mb} MB</option>`).join('') || '<option value="">no recordings yet</option>'; sel.dataset.n = DEMO.files.length; if (cur) sel.value = cur; }
+  $('demo-go').textContent = DEMO.active ? 'Stop demo' : 'Start demo'; $('demo-go').disabled = !DEMO.active && !DEMO.files.length;
+  $('demo-stat').innerHTML = DEMO.active ? `<span class="warnc">● replaying ${esc(DEMO.active)} · ${DEMO.speed}× · ${Math.round((DEMO.pos || 0) * 100)}% through, then loops</span>` : (DEMO.files.length ? 'Not running.' : 'Record a session first: start the collector with the <code>--capture</code> option while you play.');
+}
+async function demoToggle() {
+  const on = !(DEMO && DEMO.active);
+  await post('/api/demo', on ? {on: true, file: $('demo-file').value, speed: +$('demo-speed').value} : {on: false});
+  ctxToast(on ? 'demo started' : 'demo stopped'); setTimeout(() => { demoPoll(); setPoll(); }, 500);
+}
 async function setPoll() {
+  demoPoll();
   try { SET = await (await fetch('/api/settings')).json(); } catch (e) { return; }
   const mem = SET.has_passphrase ? 'a passphrase is set' : 'no passphrase yet';
   const conn = ST.connected ? '<span class="good">● connected to the game</span>' : `<span class="warnc">● ${esc(ST.note || 'not connected')}</span>`;

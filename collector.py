@@ -11,6 +11,7 @@ Passphrase: set SC_TELEMETRY_PASSPHRASE, or pass --passphrase-file. It is never 
 Telemetry stays on this PC (HTTP binds 127.0.0.1). This tool only reads; it never triggers game actions.
 """
 import argparse
+import re
 import json
 import os
 import sys
@@ -26,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "gen"))
 
 import grpc  # noqa: E402
-from google.protobuf.internal import encoder  # noqa: E402
+from google.protobuf.internal import decoder, encoder  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 import hangar  # noqa: E402
 from settings import Settings  # noqa: E402
@@ -236,6 +237,7 @@ def run_stream(addr, passphrase, store, differ, capture, stop):
                 stub = api_pb2_grpc.GameTelemetryServiceStub(ch)
                 acts = stub.ListTriggerableActions(api_pb2.ListTriggerableActionsRequest(), metadata=md, timeout=5)
                 store.actions = [{"name": a.action_name, "category": a.category, "holdable": a.holdable} for a in acts.actions]
+                save_actions(store)
                 store.stub, store.md = stub, md
                 store.emit("conn", state="connected", addr=addr, actions=len(store.actions))
                 store.status.update(connected=True, note="streaming")
@@ -272,6 +274,75 @@ def run_stream(addr, passphrase, store, differ, capture, stop):
         delay = min(delay * 2, 10.0)
 
 
+# --------------------------------------------------------------------------- demo mode (replay a recorded session)
+DEMO_NAME = "Demo Pilot"
+DEMO_UEC = 1_234_567
+
+
+def save_actions(store):
+    """Remember the action list so demo mode can show the Controls tab without a game."""
+    try:
+        (HERE / "data" / "actions.json").write_text(json.dumps(store.actions), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def demo_files(out_dir):
+    """Recorded sessions worth replaying (>200 KB), newest first."""
+    fs = [p for p in Path(out_dir).glob("frames-*.bin") if p.stat().st_size > 200_000]
+    return sorted(({"name": p.name, "mb": round(p.stat().st_size / 1e6, 1), "when": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")} for p in fs),
+                  key=lambda f: f["name"], reverse=True)
+
+
+def read_frames(path):
+    """Yield (frame, fraction_through_file) from a Capture file (varint-length-delimited TelemetryStreamResponse)."""
+    size = path.stat().st_size or 1
+    with open(path, "rb") as f:
+        while True:
+            head = f.read(5)
+            if not head:
+                return
+            n, pos = decoder._DecodeVarint32(head, 0)
+            body = head[pos:] + f.read(n - (len(head) - pos))
+            fr = api_pb2.TelemetryStreamResponse()
+            fr.ParseFromString(body)
+            yield fr, f.tell() / size
+
+
+def run_demo(path, speed, store, differ, stop):
+    """Feed recorded frames through the same Differ as the live stream, paced by the game clock. Loops. Personal fields are replaced."""
+    try:
+        store.actions = json.loads((HERE / "data" / "actions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    store.stub = None  # nothing is ever sent to the game in demo mode
+    store.emit("conn", state="demo", file=path.name, speed=speed)
+    while not stop.is_set():
+        differ.reset()
+        store.status.update(connected=True, note=f"DEMO replay of {path.name}")
+        prev = None
+        for frame, frac in read_frames(path):
+            if stop.is_set():
+                return
+            gt = frame.header.game_time_unix_ms
+            if prev is not None and gt > prev:
+                if stop.wait(min((gt - prev) / 1000.0 / speed, 1.0)):
+                    return
+            prev = gt
+            if frame.HasField("actor"):
+                st = frame.actor.state
+                if st.player_name:
+                    st.player_name = DEMO_NAME
+                if st.uec_balance:
+                    st.uec_balance = DEMO_UEC
+            store.status["frames"] += 1
+            store.status["last_frame_ts"] = time.time()
+            store.status["demo_pos"] = round(frac, 3)
+            differ.absorb(frame)
+        store.emit("conn", state="demo_loop")
+
+
+
 class StreamCtl:
     """Owns the telemetry stream thread so Settings can (re)start it with a new address / passphrase."""
 
@@ -292,13 +363,21 @@ class StreamCtl:
                                            args=(addr, passphrase, self.store, self.differ, self.capture, self.sstop))
             self.thread.start()
 
+    def start_demo(self, path, speed):
+        with self.lock:
+            self.stop()
+            self.store.status.update(needs_setup=False, demo=path.name, demo_speed=speed)
+            self.sstop = threading.Event()
+            self.thread = threading.Thread(target=run_demo, daemon=True, args=(path, speed, self.store, self.differ, self.sstop))
+            self.thread.start()
+
     def stop(self):
         if self.thread and self.sstop:
             self.sstop.set()
             self.thread.join(timeout=8)
         self.thread = self.sstop = None
         self.store.stub = None
-        self.store.status.update(connected=False)
+        self.store.status.update(connected=False, demo=None, demo_pos=None)
 
 
 def wiki_watch(store, stop):
@@ -329,7 +408,8 @@ def hangar_watch(store, stop):
     """Every 5 s note which vehicle you are in. Local file only; no network."""
     while not stop.wait(5.0):
         try:
-            store.hangar.observe(store.state, 5.0)
+            if not store.status.get("demo"):  # a replay must not add visits to the real hangar log
+                store.hangar.observe(store.state, 5.0)
         except Exception:  # noqa: BLE001
             pass
     store.hangar.flush(True)
@@ -408,7 +488,7 @@ def do_trigger(store, action, hold_ms):
         return 400, {"error": f"unknown action {action!r}"}
     stub = store.stub
     if stub is None or not store.status.get("connected"):
-        return 503, {"error": "not connected to the game"}
+        return 503, {"error": "demo mode: nothing is sent to the game" if store.status.get("demo") else "not connected to the game"}
     hold = int(hold_ms or 0)
     if hold and not known[action]["holdable"]:
         return 400, {"error": "action is not holdable"}
@@ -502,6 +582,9 @@ def make_handler(store, port):
                     self._json({"state": "disabled"})
                 else:
                     self._json(store.uex.view(location_names(store.state), q.get("place") or None))
+            elif u.path == "/api/demo":
+                self._json({"active": store.status.get("demo"), "speed": store.status.get("demo_speed"), "pos": store.status.get("demo_pos"),
+                            "files": demo_files(store.out_dir)})
             elif u.path == "/api/shops/find":
                 names = [n for n in (q.get("names") or "").split("|") if n][:40]
                 self._json(store.uex.find(names) if store.uex is not None else {})
@@ -562,6 +645,19 @@ def make_handler(store, port):
                     return self._json({"error": "uex disabled"}, 400)
                 ok, msg = store.uex.refresh()
                 return self._json({"ok": ok, "message": msg}, 200 if ok else 429)
+            if u.path == "/api/demo":
+                st = store.settings
+                if body.get("on"):
+                    name = str(body.get("file", ""))
+                    if not re.fullmatch(r"frames-[0-9-]+\.bin", name) or not (Path(store.out_dir) / name).is_file():
+                        return self._json({"error": "unknown recording"}, 400)
+                    sp = body.get("speed")
+                    sp = sp if sp in (1, 2, 4, 8) else 1
+                    store.streams.start_demo(Path(store.out_dir) / name, sp)
+                else:
+                    store.streams.stop()
+                    store.streams.start(st.addr, st.passphrase)
+                return self._json({"ok": True, "active": store.status.get("demo")})
             if u.path == "/api/trigger":
                 code, obj = do_trigger(store, str(body.get("action", "")), body.get("hold_ms"))
                 return self._json(obj, code)
@@ -582,6 +678,7 @@ def main():
     ap.add_argument("--no-uex", action="store_true", help="never contact api.uexcorp.uk (shop prices)")
     ap.add_argument("--game-dir", default=r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE",
                     help="only build_manifest.id is read from here, to compare the game build with the wiki data version")
+    ap.add_argument("--demo", nargs="?", const="latest", metavar="FILE", help="replay a recorded session (data/frames-*.bin) instead of connecting to the game")
     ap.add_argument("--capture", action="store_true", help="also record raw frames (~tens of MB/hour)")
     args = ap.parse_args()
 
@@ -605,6 +702,7 @@ def main():
     stop = threading.Event()
 
     store.control_enabled = not args.read_only
+    store.out_dir = out
     srv = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(store, args.http_port))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=stale_watch, args=(store, stop), daemon=True).start()
@@ -619,7 +717,16 @@ def main():
     print(f"events -> {store.path}\nbrowse  -> http://127.0.0.1:{args.http_port}/   (Ctrl+C to stop)")
 
     store.streams = StreamCtl(store, differ, capture)
-    store.streams.start(settings.addr, settings.passphrase)
+    if args.demo:
+        files = demo_files(out)
+        pick = next((f for f in files if args.demo in ("latest", f["name"])), None)
+        if pick is None:
+            print("no recording to replay in", out)
+            store.streams.start(settings.addr, settings.passphrase)
+        else:
+            store.streams.start_demo(out / pick["name"], 1)
+    else:
+        store.streams.start(settings.addr, settings.passphrase)
     try:
         while True:
             time.sleep(0.5)
