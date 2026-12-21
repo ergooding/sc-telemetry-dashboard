@@ -243,7 +243,7 @@ async function loadQref() {
 // ---- weapon icons / friendly data
 let PTIPS = {};  // tooltips for the planner's icon view
 let FGRP = {sig: '', g: {}};  // fire groups learned this session: preset index -> {name, set of weapon indexes}
-let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
+let WMAX = {sig: '', n: {}}; let WLIB = {}, WKEY = '', WHTML = '', WTIPS = {}, CMMAX = {}; const WASK = {};
 const MAKERS = {BEHR: 'Behring', KLWE: 'Klaus & Werner', GATS: 'Gallenson Tactical', GLSN: 'Gallenson Tactical', APAR: 'Apocalypse Arms', HRST: 'Hurston Dynamics', KRIG: 'Kruger Intergalactic', MXOX: 'MaxOx', AMRS: 'Amon & Reese', VNCL: 'Vanduul', BANU: 'Banu', ESPR: 'Esperia', TALN: 'Talon', PRAR: 'Preacher Armament', JOKR: 'Joker Engineering', ACOM: 'Aciedo', RSI: 'RSI', CRUS: 'Crusader', DRAK: 'Drake', MISC: 'MISC', ANVL: 'Anvil', ORIG: 'Origin', AEGS: 'Aegis'};
 const camel = x => x.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
 function weaponNeed(cls) {
@@ -346,22 +346,28 @@ function render() {
     const sf = [['staggered_fire', 'Staggered'], ['gimbals_locked', 'Gimbals locked'], ['precision_lines', 'Prec lines'], ['use_lag_pips', 'Lag pips'], ['use_single_pips', 'Single pip'], ['use_fading_pips', 'Fading pips'], ['magnified_ui', 'Magnified UI']];
     const gsig = (g('vehicle.state.name') || '') + '|' + n, pidx = g('weapons.preset_index', 0), pname = g('weapons.preset_name') || '';
     if (FGRP.sig !== gsig) FGRP = {sig: gsig, g: {}};
+    const wship = g('vehicle.state.name') || ''; if (WMAX.sig !== wship) WMAX = {sig: wship, n: {}};
     if (n) FGRP.g[pidx] = {name: pname, set: ws.map((w, i) => w[3] ? i : -1).filter(i => i >= 0)};
-    const key = JSON.stringify([ws, FGRP.g, cms.length, g('weapons.preset_name'), sf.map(x => g('weapons.settings.' + x[0])), cmRaw, Object.keys(WLIB).map(k => (WLIB[k].items || []).length)]);
+    const key = JSON.stringify([ws, FGRP.g, cms.length, g('weapons.preset_name'), sf.map(x => g('weapons.settings.' + x[0])), cmRaw, Object.keys(WLIB).map(k => (WLIB[k].items || []).length), WMAX.n]);
     if (key !== WKEY) {
       WKEY = key; WTIPS = {};
       const groups = new Map();
+      const cnt = {}; ws.forEach(w => { const c = String(w[0] || '').replace(/_\d{8,}$/, ''); cnt[c] = (cnt[c] || 0) + 1; });
+      for (const c in cnt) WMAX.n[c] = Math.max(WMAX.n[c] || 0, cnt[c]);
+      for (const c in WMAX.n) if (!(c in cnt)) groups.set(c, []);  // every gun of a type is gone
       ws.forEach((w, i) => { const cls = String(w[0] || '').replace(/_\d{8,}$/, ''); (groups.get(cls) || groups.set(cls, []).get(cls)).push({i, on: !!w[1], ready: !!w[2], inPreset: !!w[3]}); weaponNeed(cls); });
       const wtile = (cls, mem) => {
         const info = weaponInfo(cls), on = mem.filter(m => m.on).length, rd = mem.filter(m => m.ready).length, n = mem.length;
-        const tone = on === 0 ? 'off' : rd === n ? 'ok' : rd === 0 ? 'bad' : 'warn';
+        const lost = Math.max(0, (WMAX.n[cls] || n) - n), tot = n + lost;
+        const tone = n === 0 ? 'bad' : on === 0 ? 'off' : (rd === n && !lost) ? 'ok' : rd === 0 ? 'bad' : 'warn';
         const id = 'w' + Object.keys(WTIPS).length;
         WTIPS[id] = wtip(cls, info, mem, tone);
-        const pips = mem.map(m => `<i class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}${m.inPreset ? ' ing' : ''}"></i>`).join('');
+        const pips = mem.map(m => `<i class="${!m.on ? 'off' : m.ready ? 'ok' : 'bad'}${m.inPreset ? ' ing' : ''}"></i>`).join('') + '<i class="lost"></i>'.repeat(lost);
         const inG = mem.filter(m => m.inPreset).length, gk = inG === n ? 'all' : inG ? 'part' : 'none';
         const seenIn = Object.keys(FGRP.g).filter(k => mem.some(m => FGRP.g[k].set.includes(m.i))).map(k => +k + 1);
+        if (lost) WTIPS[id] += `<p class="gline badc">${lost} of ${tot} guns no longer reported by the game (destroyed or detached). Based on the most seen this session.</p>`;
         WTIPS[id] += `<p class="gline">Active fire group: ${gk === 'all' ? 'all ' + n + ' in it' : gk === 'part' ? inG + ' of ' + n + ' in it' : 'not in it'}${seenIn.length ? ' · seen in group' + (seenIn.length > 1 ? 's ' : ' ') + seenIn.join(', ') : ''}</p>`;
-        return `<div class="tile wtile ${tone} fg-${gk}" data-tip="${id}"><span class="gbd" title="active fire group">${gk === 'all' ? '◆' : gk === 'part' ? '◈' : '◇'}</span>${n > 1 ? `<em class="cnt">×${n}</em>` : ''}${wIcon(info.type)}<b>${esc(info.short)}</b><small>S${info.size ?? '?'} · ${tone === 'off' ? 'OFF' : rd === n ? 'READY' : rd + '/' + n + ' ready'}</small><span class="wpips">${pips}</span></div>`;
+        return `<div class="tile wtile ${tone} fg-${gk}" data-tip="${id}"><span class="gbd" title="active fire group">${gk === 'all' ? '◆' : gk === 'part' ? '◈' : '◇'}</span>${tot > 1 ? `<em class="cnt">×${tot}</em>` : ''}${wIcon(info.type)}<b>${esc(info.short)}</b><small>S${info.size ?? '?'} · ${n === 0 ? 'LOST' : tone === 'off' ? 'OFF' : (rd === n ? 'READY' : rd + '/' + n + ' ready') + (lost ? ' · ' + lost + ' lost' : '')}</small><span class="wpips">${pips}</span></div>`;
       };
       const gunTiles = [...groups].map(([cls, mem]) => wtile(cls, mem)).join('');
       const cmTiles = cmList.map(c => { const id = 'w' + Object.keys(WTIPS).length; const mx = CMMAX[c.type] || c.amount, f = mx ? c.amount / mx : 0, tone = c.amount === 0 ? 'bad' : f <= .5 ? 'warn' : 'ok';

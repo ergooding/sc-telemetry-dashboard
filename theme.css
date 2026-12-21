@@ -374,3 +374,5 @@ body.demo .demotog{color:var(--warn)}
 .rowtog.on i{border-color:var(--acc)}.rowtog.on i::after{left:12px;background:var(--acc)}.rowtog:hover{color:var(--acc)}
 .incl{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);margin-right:8px}
 .excl{margin:6px 0;padding:4px 10px;border:1px dashed #7a5510;color:var(--warn);font-size:11px;letter-spacing:.5px}.excl button{margin-left:10px;padding:1px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--warn);background:none;color:var(--warn);cursor:pointer}
+
+.wpips i.lost{background:none;border:1px dashed var(--bad,#c33);opacity:.8}
