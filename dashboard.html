@@ -603,7 +603,7 @@ async function pollState() {
     [S, ST] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/api/status').then(r => r.json())]);
     ARMED = !!ST.armed; CONTROL = ST.control !== false;
     render(); updateControls();
-  } catch (e) { ST = {connected: false, note: 'collector unreachable'}; S = {}; render(); }
+  } catch (e) { ST = {connected: false, note: 'No server'}; S = {}; render(); }
   setTimeout(pollState, 500);
 }
 $('q').addEventListener('input', () => { after = 0; clearLog(); });
