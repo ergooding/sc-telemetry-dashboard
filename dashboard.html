@@ -90,6 +90,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
   <span id="ctxbadge" class="ctxbadge"></span>
   <span id="hgame"></span><span id="hperf"></span><span id="hsrv"></span>
   <label class="auto" title="Switch tabs automatically when what you are doing changes (ship, on foot, EVA…). Your own tab choice sticks until the context changes."><input type="checkbox" id="auto" checked> follow context</label>
+  <button id="harm" class="harm" onclick="toggleArm()" title="Controls on the Flight tab press one game action per click. Arm to enable them; they disarm themselves after a while."></button>
   <label class="auto demotog" title="Replay a recorded session as a simulated feed (no game needed). Pick the recording in Settings."><input type="checkbox" id="demotog" onchange="demoHeader(this.checked)"> demo feed</label>
   <span id="hframes" style="margin-left:auto;color:var(--dim)"></span>
 </header>
@@ -211,7 +212,58 @@ const dur = s => { s = Math.max(0, Math.ceil(s)); const h = Math.floor(s / 3600)
 const dist = m => m == null ? '—' : m < 1000 ? num(m) + ' m' : m < 1e6 ? num(m / 1e3, 1) + ' km' : m < 1e9 ? num(m / 1e6, 2) + ' Mm' : num(m / 1e9, 2) + ' Gm';
 const card = (id, title, body) => { $(id).innerHTML = `<h2>${title}</h2>${body}`; };
 const none = t => `<div class="empty">${t}</div>`;
-const pill = (label, on, state) => `<span class="pill ${state ?? (on ? 'on' : 'off')}">${label}</span>`;
+const pill = (label, on, state, act = '') => `<span class="pill ${state ?? (on ? 'on' : 'off')}"${act}>${label}</span>`;
+
+// ===== one-click controls on the Flight tab: each click presses exactly one allowlisted action (needs controls armed) =====
+const onoff = (base, on) => base + (on ? '_off' : '_on');
+const MOVING = /DEPLOYING|RETRACTING/, UP = /DEPLOYED/;
+const ACTMAP = {
+  gear: s => MOVING.test(s || '') ? 'v_toggle_landing_system' : UP.test(s || '') ? 'v_retract_landing_system' : 'v_deploy_landing_system',
+  vtol: s => MOVING.test(s || '') ? 'v_vtol_toggle' : UP.test(s || '') ? 'v_vtol_off' : 'v_vtol_on',
+  transform: s => MOVING.test(s || '') ? 'v_transform_cycle' : UP.test(s || '') ? 'v_transform_retract' : 'v_transform_deploy',
+  doors: open => open ? 'v_close_all_doors' : 'v_open_all_doors',
+  lights: on => onoff('v_lights', on),
+  mode: nav => nav ? 'v_master_mode_set_scm' : 'v_master_mode_set_nav',
+  quantum: () => 'v_toggle_qdrive_engagement',
+  // flight assists: state is the "active" flag. Coupled is the inverse of vector decoupling, so it uses the toggle
+  ifcs_coupled: () => 'v_ifcs_vector_decoupling_toggle', ifcs_esp: () => 'v_ifcs_toggle_esp',
+  ifcs_g_safe: on => on ? 'v_ifcs_gsafe_off' : 'v_ifcs_gsafe_on',
+  ifcs_speed_limiter: on => onoff('v_ifcs_speed_limiter', on), ifcs_proximity_assist: on => onoff('v_ifcs_proximity_assist', on),
+  ifcs_stability: on => onoff('v_ifcs_stability', on), ifcs_core: on => onoff('v_ifcs_core', on), ifcs_command_behaviour: on => onoff('v_ifcs_command', on),
+  ifcs_gravity_compensation: on => onoff('v_ifcs_gravity_compensation', on), ifcs_wind_compensation: on => onoff('v_ifcs_wind_compensation', on),
+  advanced_hud_enabled_scm: () => 'v_flight_advanced_hud_toggle', advanced_hud_enabled_nav: () => 'v_flight_advanced_hud_toggle',
+  flight_light_amplification: on => onoff('v_light_amplification', on),
+  // power groups (the SDK only has weapons, thrusters and shields, plus "all")
+  weapons: on => onoff('v_power_set_weapons', on), engines: on => onoff('v_power_set_thrusters', on), shield_generators: on => onoff('v_power_set_shields', on),
+  // weapon display settings
+  staggered_fire: on => onoff('v_weapon_staggered_fire', on), precision_lines: on => onoff('v_weapon_pip_prec_line', on), use_fading_pips: on => onoff('v_weapon_pip_fade', on),
+  magnified_ui: on => onoff('v_weapon_ui_scale', on),
+  gimbals_locked: on => on ? 'v_weapon_gimbals_state_set_unlocked' : 'v_weapon_gimbals_state_set_locked',
+  use_lag_pips: on => on ? 'v_weapon_pip_set_lead' : 'v_weapon_pip_set_lag',
+  use_single_pips: on => on ? 'v_weapon_pip_combination_type_set_combined_weapon_group' : 'v_weapon_pip_combination_type_set_single',
+};
+function actAttr(name, base) {
+  if (!name || (ACTIONS.length && !ACTIONS.some(a => a.name === name))) return '';
+  return ` data-act="${name}" title="${esc((base ? base + ' · ' : '') + 'click to ' + label(name))}"`;
+}
+const actFor = (key, state, base) => actAttr(ACTMAP[key] && ACTMAP[key](state), base);
+async function pressAct(name) {
+  if (!CONTROL) return ctxToast('Controls are disabled (started with --read-only)');
+  if (ST.demo) return ctxToast('Demo mode: nothing is sent to the game');
+  if (!ST.connected) return ctxToast('Not connected to the game');
+  if (!ARMED) return ctxToast('Controls are disarmed. Click "controls" in the header to arm them');
+  if (Date.now() - lastFire < 250) return;
+  if (DANGER.has(name) && !confirm(`Really send "${label(name)}" to the game?`)) return;
+  lastFire = Date.now();
+  try {
+    const r = await fetch('/api/trigger', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: JSON.stringify({action: name})});
+    const j = await r.json();
+    if (r.ok) ctxToast(`${label(name)}: ${j.status}${j.message ? ' · ' + j.message : ''}`);
+    else { ctxToast(`${label(name)}: ${j.error || r.status}`); if (r.status === 403) ARMED = false; }
+  } catch (e) { ctxToast('request failed'); }
+  updateControls();
+}
+document.addEventListener('click', e => { const el = e.target.closest && e.target.closest('[data-act]'); if (el) pressAct(el.dataset.act); });
 
 // ---- quantum trip tracker: speed is derived from how fast the remaining distance shrinks (telemetry has no QT speed)
 let QT = {trip: null}, QREF = null, QREFKEY = '';
@@ -393,6 +445,7 @@ function render() {
   $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
   $('hsrv').innerHTML = ST.connected ? serverLamp() : '';
+  $('harm').className = 'harm' + (ARMED && CONTROL ? ' on' : ''); $('harm').textContent = !CONTROL ? 'controls off' : ARMED ? 'controls armed' : 'controls disarmed'; $('harm').disabled = !CONTROL;
   document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
   $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}) · personal details replaced · nothing is sent to the game <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
 
@@ -406,7 +459,7 @@ function render() {
        ${g(CT + 'details.current_objective.text') ? `<div class="cobj">▸ ${esc(g(CT + 'details.current_objective.text'))}</div>` : ''}
        <div class="cmeta2"><span>${cDone} / ${cTot} objectives</span>${cEnds != null && cNow != null ? `<span class="${cEnds - cNow < 300000 ? 'badc' : ''}">${dur((cEnds - cNow) / 1000)} left</span>` : ''}</div>
        ${cTot ? HUD.bar({v: cDone / cTot, segs: 24, h: 6, force: 'ok'}) : ''}`;
-  const hc = {g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract, SESX: {ses: SES, hits: SES.hits, eta: SX.eta, mins, hitRecent: SX.t && SES.lastHit && SX.t - SES.lastHit < 30000}};
+  const hc = {act: actFor, g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract, SESX: {ses: SES, hits: SES.hits, eta: SX.eta, mins, hitRecent: SX.t && SES.lastHit && SX.t - SES.lastHit < 30000}};
   const nm = g('vehicle.state.name');
   const mpill = inVeh ? `<span class="mpill" title="Auto switches to Combat when you take a hit, shields drop fast, you use countermeasures or get a missile warning, and back after 45 s of quiet. A manual pick holds until your context changes.">${['auto', 'flight', 'combat'].map(m => `<button class="${MODEPREF === m ? 'on' : ''}" onclick="setMode('${m}')">${m}${m === 'auto' && MODEPREF === 'auto' ? ' · ' + SX.eff : ''}</button>`).join('')}</span>` : '';
   card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : '') + mpill, HUD.ship(hc));
@@ -419,8 +472,8 @@ function render() {
     const sets = [['ifcs_coupled', 'Coupled'], ['ifcs_esp', 'ESP'], ['ifcs_g_safe', 'G-safe'], ['ifcs_cruise_mode', 'Cruise'], ['ifcs_speed_limiter', 'Speed limiter'], ['ifcs_proximity_assist', 'Prox assist'], ['ifcs_proximity_assist_landing', 'Prox (landing)'], ['ifcs_stability', 'Stability'], ['ifcs_core', 'IFCS core'], ['ifcs_gravity_compensation', 'Grav comp'], ['ifcs_wind_compensation', 'Wind comp'], ['ifcs_command_behaviour', 'Command']];
     const flags = [['advanced_hud_enabled_scm', 'Adv HUD SCM'], ['advanced_hud_enabled_nav', 'Adv HUD NAV'], ['advanced_hud_labels', 'HUD labels'], ['course_prediction', 'Course pred'], ['flight_light_amplification', 'Light amp'], ['ifcs_spacebreak_enables_boost', 'Spacebrake→boost'], ['ifcs_g_safe_disabled_by_boost', 'Boost kills G-safe']];
     card('c-ifcs', 'Flight control & power',
-      PWR + `<div style="height:10px"></div><div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active')) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
-       <div style="height:8px"></div><div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k))).join('')}</div>`);
+      PWR + `<div style="height:10px"></div><div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active'), undefined, actFor(k, !!g(F + k + '.active'))) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
+       <div style="height:8px"></div><div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k), undefined, actFor(k, !!g(F + k)))).join('')}</div>`);
   }
 
   card('c-locale', 'Local situation', HUD.locale(hc));
@@ -468,7 +521,7 @@ function render() {
         return `<div class="tile wtile ${tone}" data-tip="${id}">${wIcon(c.type === 'DECOY' ? 'decoy' : 'noise')}<b>${c.type === 'DECOY' ? 'Decoys' : c.type === 'NOISE' ? 'Chaff' : esc(c.type)}</b><small>${c.amount} left</small></div>`; }).join('');
       const gstrip = `<div class="fgs"><span title="◆ all guns of that type are in the active fire group, ◈ some, ◇ none. A lit bar under a tile is a gun in the group. The game only reports the active group, so the others appear here after you cycle through them. Telemetry reports powered/ready per gun, not ammo or heat.">FIRE GROUP ⓘ</span>${Object.keys(FGRP.g).sort((a, b) => a - b).map(k => `<b class="${+k === pidx ? 'act' : ''}" title="${esc(FGRP.g[k].name || 'group ' + (+k + 1))}: ${FGRP.g[k].set.length} of ${n} guns">${+k + 1}<small>${FGRP.g[k].set.length}/${n}</small></b>`).join('')}<em>${esc(pname || 'group ' + (pidx + 1))}</em></div>`;
       WHTML = `${gstrip}<div class="tiles wgrid">${gunTiles}${cmTiles}</div>
-       <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k))).join('')}</div>`;
+       <div class="pills" style="margin-top:8px">${sf.map(([k, l]) => g('weapons.settings.' + k) == null ? '' : pill(l, g('weapons.settings.' + k), undefined, actFor(k, !!g('weapons.settings.' + k)))).join('')}</div>`;
     }
     card('c-weapons', `Weapons · ${esc(g('weapons.preset_name', '?'))}`, WHTML);
   }
@@ -550,7 +603,7 @@ $('fd').addEventListener('toggle', renderFields);
 // ================= controls =================
 let ACTIONS = [], ARMED = false, CONTROL = true;
 const CAT = {lights_controller:'Lights',player:'Player',player_choice:'Player choice',player_emotes:'Emotes',player_input_optical_tracking:'VR / head tracking / voice',seat_general:'Seat, doors & modes',spaceship_docking:'Docking',spaceship_general:'Ship general',spaceship_mining:'Mining',spaceship_movement:'Flight & IFCS',spaceship_power:'Power',spaceship_quantum:'Quantum',spaceship_radar:'Radar',spaceship_salvage:'Salvage',spaceship_scanning:'Scanning',spaceship_target_hailing:'Target hailing',spaceship_weapons:'Weapons'};
-const DANGER = new Set(['v_self_destruct','v_eject','v_emergency_exit','v_jettison_volatile_cargo']);
+const DANGER = new Set(['v_self_destruct','v_eject','v_emergency_exit','v_jettison_volatile_cargo','v_toggle_qdrive_engagement']);
 const label = n => n.replace(/^v_/, '').replace(/^vehicle_/, '').replace(/_/g, ' ');
 // action-name pattern -> [state path, requires .enabled]. on/off/set variants are disabled when already in that state.
 const STATE = [

@@ -136,7 +136,7 @@ const HUD = (() => {
     shield_emitters: () => '<path d="M24 5l15 5v13c0 9-6 15-15 20C15 38 9 32 9 23V10z"/><path d="M16 20q8-6 16 0M16 27q8-6 16 0" opacity=".85"/>',
   };
   const svg = (name, args = {}, off = false) => `<svg class="ico" viewBox="0 0 48 48">${ICON[name](args)}${off ? slash : ''}</svg>`;
-  const tile = (t, icon, label, sub) => `<div class="tile ${t}">${icon}<b>${label}</b><small>${sub || ''}</small></div>`;
+  const tile = (t, icon, label, sub, act = '') => `<div class="tile ${t}"${act}>${icon}<b>${label}</b><small>${sub || ''}</small></div>`;
 
   // ------------------------------------------------------------------ composed panels
   const none = m => `<div class="empty">${m}</div>`;
@@ -146,29 +146,29 @@ const HUD = (() => {
     const { g, en } = c, t = [];
     const dep = (v, ok) => /DEPLOYING|RETRACTING/.test(v || '') ? ['warn', true, .5] : (/DEPLOYED/.test(v || '') ? [ok, false, 1] : ['cy', false, 0]);
     const gear = g(V + 'flight.state.gear');
-    if (gear != null) { const [tn, anim, tt] = dep(gear, 'ok'); t.push(tile(tn, svg('gear', {t: tt, anim}), 'GEAR', en(gear))); }
+    if (gear != null) { const [tn, anim, tt] = dep(gear, 'ok'); t.push(tile(tn, svg('gear', {t: tt, anim}), 'GEAR', en(gear), c.act('gear', gear))); }
     const vt = g(V + 'flight.state.vtol');
-    if (vt != null) { const [tn, anim, tt] = dep(vt, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'VTOL', en(vt))); }
+    if (vt != null) { const [tn, anim, tt] = dep(vt, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'VTOL', en(vt), c.act('vtol', vt))); }
     const tr = g(V + 'flight.state.transformation');
-    if (tr != null) { const [tn, anim, tt] = dep(tr, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'TRANSFORM', en(tr))); }
+    if (tr != null) { const [tn, anim, tt] = dep(tr, 'warn'); t.push(tile(tn, svg('vtol', {a: tt * 90, anim}), 'TRANSFORM', en(tr), c.act('transform', tr))); }
     const landed = g(V + 'flight.state.is_landed');
     if (landed != null) t.push(tile(landed ? 'ok' : 'cy', svg('landed', {on: landed}), landed ? 'LANDED' : 'AIRBORNE', landed ? 'on surface' : 'in flight'));
     const os = g(V + 'doors.open_state');
     if (os != null) {
       const open = /OPENED/.test(os), locked = /LOCKED/.test(g(V + 'doors.lock_state') || '') && !/UNLOCKED/.test(g(V + 'doors.lock_state') || '');
-      t.push(tile(open ? 'warn' : 'cy', svg('door', {open, locked}), 'DOORS', `${open ? 'OPEN' : 'CLOSED'} · ${locked ? 'LOCKED' : 'UNLOCKED'}`));
+      t.push(tile(open ? 'warn' : 'cy', svg('door', {open, locked}), 'DOORS', `${open ? 'OPEN' : 'CLOSED'} · ${locked ? 'LOCKED' : 'UNLOCKED'}`, c.act('doors', open)));
     }
     const li = g(V + 'lights_enabled');
-    if (li != null) t.push(tile(li ? 'warn' : 'off', svg('lights', {on: li}), 'LIGHTS', li ? 'ON' : 'OFF'));
+    if (li != null) t.push(tile(li ? 'warn' : 'off', svg('lights', {on: li}), 'LIGHTS', li ? 'ON' : 'OFF', c.act('lights', li)));
     const mm = g(V + 'master_mode.mode');
     if (mm != null) {
       const k = /NAV/.test(mm) ? 'nav' : /STEALTH/.test(mm) ? 'stealth' : 'scm', sp = g(V + 'master_mode.spooled') === false;
-      t.push(tile(sp ? 'warn' : 'cy', `<svg class="ico ${sp ? 'pulse' : ''}" viewBox="0 0 48 48">${ICON[k]()}</svg>`, 'MODE', stripEnum(mm, 'VEHICLE_MASTER_MODE_') + (sp ? ' · spooling' : '')));
+      t.push(tile(sp ? 'warn' : 'cy', `<svg class="ico ${sp ? 'pulse' : ''}" viewBox="0 0 48 48">${ICON[k]()}</svg>`, 'MODE', stripEnum(mm, 'VEHICLE_MASTER_MODE_') + (sp ? ' · spooling' : ''), c.act('mode', /NAV/.test(mm))));
     }
     const q = g(V + 'quantum_travel.state');
     if (q != null) {
       const s = stripEnum(q, 'QUANTUM_TRAVEL_STATE_');
-      t.push(tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s));
+      t.push(tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s, c.act('quantum', s)));
     }
     if (c.SESX && c.SESX.ses.fly > 30) { const f = c.SESX.ses.fly, h = Math.floor(f / 3600), m = Math.floor(f % 3600 / 60); t.push(`<div class="tile cy" data-tip="ses" ondblclick="sesReset()">${icon('clock')}<b>SESSION</b><small>${h ? h + 'h' + String(m).padStart(2, '0') : m + 'm'}${c.SESX.ses.hits ? ' · ' + c.SESX.ses.hits + ' hits' : ''}</small></div>`); }
     return `<div class="tiles">${t.join('')}</div>`;
@@ -257,7 +257,7 @@ const HUD = (() => {
     const { g } = c;
     if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none('No data');
     const P = V + 'power.', names = [['powerplants', 'POWERPLANT'], ['engines', 'ENGINES'], ['weapons', 'WEAPONS'], ['coolers', 'COOLERS'], ['life_support', 'LIFE SUPPORT'], ['gravity_generators', 'GRAVITY'], ['sensors', 'SENSORS'], ['shield_generators', 'SHIELD GEN'], ['shield_emitters', 'SHIELD EMIT']];
-    const tiles = names.map(([k, l]) => { const on = g(P + k); return on == null ? '' : `<div class="pw ${on ? 'cy' : 'bad'}" title="${l}: ${on ? 'online' : 'OFFLINE'}">${svg(k, {}, !on)}<span>${l}</span></div>`; }).join('');
+    const tiles = names.map(([k, l]) => { const on = g(P + k); if (on == null) return ''; const ac = c.act(k, on, `${l}: ${on ? 'online' : 'OFFLINE'}`); return `<div class="pw ${on ? 'cy' : 'bad'}"${ac || ` title="${l}: ${on ? 'online' : 'OFFLINE'}"`}>${svg(k, {}, !on)}<span>${l}</span></div>`; }).join('');
     return `<div class="pws" title="Pip allocation is not exposed by the API, only on/off per group">${tiles}</div>`;
   }
 
