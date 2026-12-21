@@ -482,3 +482,23 @@ body.l2all .pcols>.pcol:nth-child(2)>.pcard:nth-child(2),body.l2all .pcols>.pcol
 body.l2all .pcols>.pcol:nth-child(2)>.pcard>.pgh{flex:1 1 100%}
 body.l2all .pcols>.pcol:nth-child(2) .prow{flex:1 1 40%;min-width:92px}
 body.l2all .pcols>.pcol:nth-child(2)>.pcard{padding-bottom:6px}
+
+/* planner table rows open in the side panel */
+body.l2all .shtab td.pick{cursor:pointer}body.l2all .shtab td.pick:hover{color:var(--acc)}body.l2all .shtab tr.on td{background:rgba(56,232,255,.12)}
+body.l2all .pcard .shtab select{max-width:250px}
+/* flight: instruments and weapons left, switches and situation right */
+body.l2all .panel[data-panel="flight"].active{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;align-items:start}
+body.l2all .fmain,body.l2all .fside{display:flex;flex-direction:column;gap:10px;min-width:0}
+body.l2all .fside .card,body.l2all .fmain .card{margin:0}
+#c-pin{position:relative}#c-pin .x{position:absolute;right:8px;top:6px;background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer}
+body.l2all #c-weapons [data-tip]{cursor:pointer}
+/* pinned weapon details in the right column */
+#c-pin h4{margin:0 0 6px;color:var(--acc);letter-spacing:2px;text-transform:uppercase;font-size:12px}
+#c-pin dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0;font-size:12px}#c-pin dt{color:var(--dim)}#c-pin dd{margin:0;text-align:right;font-weight:600}
+#c-pin .wst{display:flex;flex-direction:column;gap:1px;margin-top:6px;border-top:1px solid #0f3a4b;padding-top:5px}#c-pin .wst .ok{color:var(--ok)}#c-pin .wst .warn{color:var(--warn)}#c-pin .wst .off{color:#4a6470}
+#c-pin p,#c-pin .gline{margin:6px 0 0}
+/* keep the two columns inside the window, and the ship status tiles on one row */
+body.l2all .fmain>*,body.l2all .fside>*{min-width:0}body.l2all .fside *{overflow-wrap:anywhere}
+body.l2all #c-ship .tilerow{grid-template-columns:minmax(0,1fr) minmax(170px,19%);gap:8px}
+body.l2all #c-ship .tilerow>.tiles{grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:5px}
+body.l2all .shtab.plan td{padding:2px 8px;white-space:nowrap}body.l2all .shtab.plan td.sel{white-space:normal}body.l2all .pcard .shtab select{max-width:220px}
