@@ -297,7 +297,7 @@ class UexCache:
         shops.sort(key=lambda s: s["name"])
         return shops
 
-    def find(self, names, limit=30):
+    def find(self, names, limit=200):
         """Where can each named item be bought? Local lookup only (no UEX requests). {name: [offers cheapest first]}."""
         ix = self._idx()
         want = {norm(n): n for n in names if n}

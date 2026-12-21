@@ -459,7 +459,8 @@ function render() {
 
   const inVeh = has('vehicle.');
   sesUpdate(); document.body.classList.toggle('combat', SX.eff === 'combat' && inVeh);
-  trackQT(); loadQref();
+  trackQT(); loadQref(); renderPre();
+  { const b = balance(); if (b !== BALSEEN) { BALSEEN = b; if (ACTIVE === 'shops') renderShops(); if (ACTIVE === 'hangar') renderPlanner(); } }
   const CT = 'actor.state.tracked_contract.', cEnds = g(CT + 'details.ends_at_unix_ms'), cNow = g('header.game_time_unix_ms'), cTot = g(CT + 'details.objectives_total') || 0, cDone = g(CT + 'details.objectives_completed') || 0;
   const contract = g(CT + 'revision') == null ? '<h3>Contract</h3><div class="empty">No contract tracked</div>'
     : g(CT + 'details.title') == null ? '<h3>Contract</h3><div class="empty">Waiting for contract details…</div>'
@@ -791,6 +792,7 @@ if (L2) {
   const fl = document.querySelector('.panel[data-panel="flight"]'), col = c => { const d = document.createElement('div'); d.className = c; fl.appendChild(d); return d; }, main = col('fmain'), side = col('fside');
   for (const id of ['c-ship', 'c-weapons', 'c-locale']) main.appendChild(document.getElementById(id));
   side.appendChild(document.getElementById('c-ifcs'));
+  side.insertAdjacentHTML('beforeend', '<section class="card" id="c-pre" hidden></section>');
   side.insertAdjacentHTML('beforeend', '<section class="card" id="c-pin" hidden></section>');
   document.addEventListener('click', e => {
     const pin = document.getElementById('c-pin');
@@ -850,6 +852,43 @@ function updateContext() {
 }
 
 const IN = 'vehicle.state.flight.instruments.';
+// ---- preflight: one line when all is well, otherwise only what needs attention
+let PREKEY = '', FOODH = {key: '', t: 0, d: null}, BALSEEN = null;
+function foodHere() {   // shops where you are, asked for only when food or water is getting low
+  const key = [0, 1, 2, 3, 4, 5].map(i => g(`actor.state.location.hierarchy[${i}].display_name`) || '').join('|');
+  if (key !== FOODH.key || Date.now() - FOODH.t > 300000) { FOODH = {key, t: Date.now(), d: null}; fetch('/api/shops').then(r => r.json()).then(d => { if (FOODH.key === key) FOODH.d = d; }).catch(() => {}); }
+  return FOODH.d;
+}
+function preflight() {
+  const out = [], ok = [], add = (tone, ic, text, sub = '') => out.push({tone, ic, text, sub}), pc = v => Math.round(v * 100) + '%';
+  const level = (v, name, ic, sub, warn = .5, bad = .2) => { if (v == null) return; v < warn ? add(v < bad ? 'bad' : 'warn', ic, `${name} ${pc(v)}`, typeof sub === 'function' ? sub() : sub) : ok.push(`${name} ${pc(v)}`); };
+  level(g(IN + 'hydrogen_fuel'), 'Hydrogen fuel', 'gear', 'refuel before you leave');
+  level(g(IN + 'quantum_fuel'), 'Quantum fuel', 'qd', 'refuel before a long jump');
+  level(g('vehicle.state.health'), 'Hull', 'ship', 'repair at a landing pad', .95, .4);
+  for (let i = 0; i < g('weapons.countermeasures.#len', 0); i++) {
+    const t = String(g(`weapons.countermeasures[${i}].type`) || '').replace('COUNTERMEASURE_TYPE_', ''), a = g(`weapons.countermeasures[${i}].amount`), mx = Math.max(CMMAX[t] || 0, a || 0), nm = t === 'DECOY' ? 'Decoys' : t === 'NOISE' ? 'Chaff' : t; if (a == null) continue;
+    if (!a) add('bad', t === 'DECOY' ? 'decoy' : 'noise', nm + ' empty', 'rearm'); else if (a <= mx / 2) add('warn', t === 'DECOY' ? 'decoy' : 'noise', `${nm} ${a} left`, `most seen: ${mx}`); else ok.push(`${nm} ${a}`);
+  }
+  const n = g('weapons.weapons.#len', 0), off = new Map(); let nOff = 0;
+  for (let i = 0; i < n; i++) if (g(`weapons.weapons[${i}].is_powered`) === false) { nOff++; const c = weaponInfo(String(g(`weapons.weapons[${i}].name`) || '').replace(/_\d{8,}$/, '')).short; off.set(c, (off.get(c) || 0) + 1); }
+  if (nOff) add('warn', 'cannon', nOff === n ? 'All guns unpowered' : `${nOff} of ${n} guns unpowered`, nOff === n ? '' : [...off].map(([c, k]) => (k > 1 ? k + '× ' : '') + c).join(', ')); else if (n) ok.push(`${n} guns powered`);
+  if (g('vehicle.state.power.shield_generators') === false) add('warn', 'shield', 'Shield generators off');
+  for (const [k, l, ic] of [['pwr', 'Power', 'bolt'], ['wpn', 'Weapons', 'cannon'], ['thr', 'Thruster', 'ship'], ['shld', 'Shield', 'shield'], ['cool', 'Cooler', 'snow'], ['qdrv', 'Quantum drive', 'qd'], ['radr', 'Radar', 'radar']])
+    if (/MAJOR/.test(g('vehicle.state.annunciators.' + k) || '') && !(k === 'wpn' && nOff)) add('bad', ic, l + ' warning');
+  if (/OPENED$/.test(g('vehicle.state.doors.open_state') || '')) add('warn', 'lock', 'A door is open'); else if (g('vehicle.state.doors.open_state')) ok.push('doors closed');
+  const fr = k => { const c = g(`actor.vitals.${k}.current`), m = g(`actor.vitals.${k}.max`); return c == null || !m ? null : c / m; };
+  const eat = cat => () => { const d = foodHere(); if (!d) return ''; if (!d.matched) return 'no known shop where you are';
+    let b = null; for (const sh of d.shops || []) for (const i of sh.items) if (i.cat === cat && i.buy && (!b || i.buy < b.i.buy)) b = {i, sh}; return b ? `${b.i.name}, ${num(b.i.buy)} aUEC at ${b.sh.name}` : 'none sold here'; };
+  level(fr('hunger'), 'Food', 'food', eat('Foods')); level(fr('thirst'), 'Water', 'drink', eat('Drinks'));
+  return {out: out.sort((a, b) => (b.tone === 'bad') - (a.tone === 'bad')), ok};
+}
+function renderPre() {
+  const el = $('c-pre'); if (!el) return;
+  const show = has('vehicle.') && SX.eff !== 'combat'; el.hidden = !show; if (!show) return;
+  const {out, ok} = preflight(), key = JSON.stringify([out, ok]); if (key === PREKEY) return; PREKEY = key;
+  const good = `<p class="gline" title="${esc(ok.join(' · '))}">${out.length ? ok.length + ' other checks fine' : esc(ok.join(' · '))}</p>`;
+  el.innerHTML = `<h2>Preflight<span class="prest ${out.length ? out[0].tone : 'ok'}">${out.length ? out.length + ' to look at' : 'ready'}</span></h2>${out.map(x => `<div class="pfrow ${x.tone}">${HUD.icon(x.ic)}<b>${esc(x.text)}</b><small>${esc(x.sub)}</small></div>`).join('')}${good}`;
+}
 function computeAlerts() {
   const a = {flight: [], pilot: [], mission: []};
   const h2 = g(IN + 'hydrogen_fuel'), qf = g(IN + 'quantum_fuel');
@@ -949,7 +988,7 @@ function shClear(n) { const t = tstate(TKEYS[n]); t.f = {}; t.page = 0; renderSh
 // [id, heading, value(row), filterable, format]
 function shCols(kind, fps, hasSell) {
   const n0 = v => v == null ? '—' : num(v), c = (id, label, get, filter, fmt = n0) => ({id, label, get, filter, fmt}), txt = v => v == null || v === '' ? '—' : esc(v), size = v => v == null ? '—' : 'S' + v;
-  const price = [c('price', 'price aUEC', r => r.i.buy || null, false)].concat(hasSell ? [c('sell', 'sell aUEC', r => r.i.sell || null, false)] : []);
+  const bal = balance(), price = [c('price', 'price aUEC', r => r.i.buy || null, false, v => v != null && bal != null && v > bal ? `<span class="toodear" title="more than your current balance">${num(v)}</span>` : n0(v))].concat(hasSell ? [c('sell', 'sell aUEC', r => r.i.sell || null, false)] : []);
   if (kind === 'Gun') return [c('size', 'size', r => r.it && r.it.size, true, size), c('grade', 'grade', r => r.it && r.it.grade, true, txt), c('type', 'type', r => r.it && r.it.kind, true, txt),
     c('dps', 'dps', r => r.it && r.it.dps), c('sustained', 'sust.', r => r.it && r.it.sustained), c('alpha', 'alpha', r => r.it && r.it.alpha), c('rpm', 'rpm', r => r.it && r.it.rpm), c('range', 'range m', r => r.it && r.it.range), ...price];
   if (kind) return [c('size', 'size', r => r.it && r.it.size, true, size), c('class', 'class', r => r.it && r.it.class, true, v => v ? `<span class="cls c-${esc(v.toLowerCase())}">${esc(v)}</span>` : '—'), c('grade', 'grade', r => r.it && r.it.grade, true, txt),
@@ -969,6 +1008,7 @@ function smartTable(its, cat, hasSell, tkey, h) {
   // filters offer only the values present in this list
   const filters = cols.filter(c => c.filter).map(c => { const vals = [...new Set(rows.map(c.get).filter(v => v != null && v !== ''))].sort((a, b) => a > b ? 1 : -1); return vals.length > 1 ? `<label>${c.label}<select onchange="shFilter(${n},'${c.id}',this.value)"><option value="">all</option>${vals.map(v => `<option value="${esc(v)}" ${String(t.f[c.id]) === String(v) ? 'selected' : ''}>${c.id === 'size' ? 'S' : ''}${esc(v)}</option>`).join('')}</select></label>` : ''; }).join('');
   let view = rows.filter(r => cols.every(c => !c.filter || !t.f[c.id] || String(c.get(r)) === String(t.f[c.id])));
+  if (t.f.afford && balance() != null) view = view.filter(r => r.i.buy && r.i.buy <= balance());
   if (kind && t.f.fit) view = view.filter(r => fitFor(r.i.name));
   const sc = cols.find(c => c.id === t.sort), val = sc ? sc.get : r => r.i.name.toLowerCase();
   view.sort((a, b) => { const x = val(a), y = val(b), xn = x == null || x === '', yn = y == null || y === ''; if (xn || yn) return xn - yn || a.i.name.localeCompare(b.i.name); return (x > y ? 1 : x < y ? -1 : 0) * t.dir || a.i.name.localeCompare(b.i.name); });
@@ -984,7 +1024,7 @@ function smartTable(its, cat, hasSell, tkey, h) {
   }).join('');
   const active = Object.values(t.f).some(Boolean);
   if (kind) h.kind = h.kind || kind;
-  return `<div class="tbar">${filters}${kind && PL && PL.state === 'ok' ? `<button class="fitonly${t.f.fit ? ' on' : ''}" onclick="shFilter(${n},'fit',${t.f.fit ? "''" : 1})">fits ${esc(PL.name || 'my ship')}</button>` : ''}${active ? `<button onclick="shClear(${n})">clear</button>` : ''}<span class="grow"></span>${loading ? '<small>loading item details…</small>' : ''}<small>${view.length ? t.page * PER + 1 : 0}–${t.page * PER + shown.length} of ${view.length}${view.length !== its.length ? ' (of ' + its.length + ')' : ''}</small>
+  return `<div class="tbar">${filters}${kind && PL && PL.state === 'ok' ? `<button class="fitonly${t.f.fit ? ' on' : ''}" onclick="shFilter(${n},'fit',${t.f.fit ? "''" : 1})">fits ${esc(PL.name || 'my ship')}</button>` : ''}${balance() != null ? `<button class="${t.f.afford ? 'on' : ''}" title="hide what costs more than your balance" onclick="shFilter(${n},'afford',${t.f.afford ? "''" : 1})">can afford</button>` : ''}${active ? `<button onclick="shClear(${n})">clear</button>` : ''}<span class="grow"></span>${loading ? '<small>loading item details…</small>' : ''}<small>${view.length ? t.page * PER + 1 : 0}–${t.page * PER + shown.length} of ${view.length}${view.length !== its.length ? ' (of ' + its.length + ')' : ''}</small>
     <select onchange="shPer(this.value)" title="rows per page">${[15, 25, 50, 100].map(v => `<option ${v === PER ? 'selected' : ''}>${v}</option>`).join('')}</select><button ${t.page ? '' : 'disabled'} onclick="shPage(${n},-1)">‹</button><small>${t.page + 1}/${pages}</small><button ${t.page < pages - 1 ? '' : 'disabled'} onclick="shPage(${n},1)">›</button></div>
     <table class="shtab smart"><tr>${th('name', 'item', 'nm')}${cols.map(c => th(c.id, c.label, 'p')).join('')}</tr>${body || `<tr><td colspan="${cols.length + 1}" class="dim">Nothing matches these filters.</td></tr>`}</table>`;
 }
@@ -1083,7 +1123,7 @@ function renderShops() {
   const search = `<div class="ctl"><input type="text" id="shq" placeholder="search every shop here, e.g. helmet, pistol, medpen" value="${esc(q)}"></div>`, body = list || none(q ? 'Nothing matches that filter.' : 'No item prices reported for this place.');
   el.classList.toggle('l2', L2);
   el.innerHTML = head(esc(d.place) + (SHPLACE ? ' (browsing — not your location)' : ' (your location)')) + (L2
-    ? `<div class="l2bar">${picker}${search}${meta}</div><div class="l2grid"><div class="l2main">${body}</div><aside class="srail">${rail || fittedPanel(railKind)}</aside></div>`
+    ? `<div class="l2bar">${picker}${search}${meta}</div><div class="l2grid"><div class="l2main">${body}</div><aside class="srail">${rail || shoppingList() + fittedPanel(railKind)}</aside></div>`
     : meta + picker + search + body);
   const inp = el.querySelector('#shq'); inp.addEventListener('input', () => { SHQ = inp.value; renderShops(); const n = $('shq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
 }
@@ -1189,7 +1229,7 @@ async function loadOffers(names) {
   need.forEach(n => OFFASK.add(n));
   try { const j = await (await fetch('/api/shops/find?names=' + encodeURIComponent(need.join('|')))).json(); for (const n of need) OFFERS[n.toLowerCase()] = j[n] || []; }
   catch (e) { need.forEach(n => OFFASK.delete(n)); return; }
-  renderPlanner();
+  renderPlanner(); renderShops();
 }
 const offersOf = n => OFFERS[(n || '').toLowerCase()];
 const jsq = v => esc(JSON.stringify(v)).replace(/'/g, '&#39;');
@@ -1205,20 +1245,64 @@ function plannedChanges() {
   if (!PL || PL.state !== 'ok') return [];
   return PL.spots.concat(PL.components || []).filter(sp => sp.editable && !isDis(sp.port_id) && PICKS[sp.port_id] && PICKS[sp.port_id] !== sp.stock).map(sp => ({sp, it: catItem(PICKS[sp.port_id])})).filter(x => x.it);
 }
+// ---- shopping plan: which places to visit, what it costs, and what is left of the balance
+const balance = () => g('actor.state.uec_balance');
+const sysNow = () => String(g('actor.state.location.hierarchy[0].display_name') || '').replace(/ System$/, '');
+let PLANMODE = store.get('planmode') || 'few', PLANMEMO = {};
+const gotAll = () => { try { return JSON.parse(store.get('bought') || '{}'); } catch (e) { return {}; } };
+function setGot(cls, on) { const all = gotAll(), cur = new Set(all[SEL] || []); on ? cur.add(cls) : cur.delete(cls); all[SEL] = [...cur]; store.set('bought', JSON.stringify(all)); renderPlanner(); renderShops(); }
+function setPlanMode(m) { PLANMODE = m; store.set('planmode', m); renderPlanner(); renderShops(); }
+// rows: [{name, n, offers}]. Fewest places that sell everything; ties go to your system, then to the lower price.
+function planStops(rows, home) {
+  if (!rows.length || rows.some(r => !r.offers.length)) return null;
+  const at = rows.map(r => { const m = new Map(); for (const o of r.offers) if (!m.has(o.place) || o.buy < m.get(o.place).buy) m.set(o.place, o); return m; });
+  const price = places => { let sum = 0; const stops = new Map(); rows.forEach((r, i) => { let b = null; for (const pl of places) { const o = at[i].get(pl); if (o && (!b || o.buy < b.buy)) b = o; } sum += b.buy * r.n; (stops.get(b.place) || stops.set(b.place, []).get(b.place)).push({r, o: b}); });
+    const list = [...stops].map(([place, items]) => ({place, system: items[0].o.system, body: items[0].o.body, items, sum: items.reduce((a, x) => a + x.o.buy * x.r.n, 0)}));
+    return {stops: list, sum, away: home ? list.filter(x => x.system !== home).length : 0}; };
+  const better = (a, b) => !b || a.stops.length - b.stops.length || a.away - b.away || a.sum - b.sum;
+  let best = null;
+  const dive = (chosen, left) => {   // branch on the missing part with the fewest sellers
+    const miss = rows.map((r, i) => i).filter(i => !chosen.some(pl => at[i].has(pl)));
+    if (!miss.length) { const c = price(chosen), d = better(c, best); if (d === true || d < 0) best = c; return; }
+    if (!left) return;
+    const k = miss.reduce((a, b) => at[b].size < at[a].size ? b : a);
+    for (const pl of at[k].keys()) dive([...chosen, pl], left - 1);
+  };
+  for (let depth = 1; depth <= 3 && !best; depth++) dive([], depth);
+  if (!best) {   // more than three stops: take the place that covers most each time
+    const chosen = []; let miss = rows.map((r, i) => i);
+    while (miss.length) { const n = new Map(); for (const i of miss) for (const [pl, o] of at[i]) { const e = n.get(pl) || {c: 0, h: o.system === home ? 1 : 0}; e.c++; n.set(pl, e); }
+      const pl = [...n].sort((a, b) => b[1].c - a[1].c || b[1].h - a[1].h)[0][0]; chosen.push(pl); miss = miss.filter(i => !at[i].has(pl)); }
+    best = price(chosen);
+  }
+  best.stops.sort((a, b) => (b.place === HERE) - (a.place === HERE) || (b.system === home) - (a.system === home) || a.system.localeCompare(b.system) || b.items.length - a.items.length);
+  return best;
+}
 function shoppingList() {
   const ch = plannedChanges(); if (!ch.length) return '';
-  const byName = new Map(); for (const x of ch) { const e = byName.get(x.it.name) || {it: x.it, n: 0}; e.n++; byName.set(x.it.name, e); }
-  const rows = [...byName.values()]; loadOffers(rows.map(r => r.it.name));
-  const ready = rows.every(r => offersOf(r.it.name));
-  let total = 0, list = rows.map(r => { const o = (offersOf(r.it.name) || [])[0]; if (o) total += o.buy * r.n; return `<div class="slrow">${HUD.icon(r.it.kind && KICON[r.it.kind] ? KICON[r.it.kind] : weaponInfo(r.it.class_name).type)}<b>${esc(r.it.name)}${r.n > 1 ? ' ×' + r.n : ''}</b>${o ? `<span><b>${num(o.buy * r.n)}</b><small> aUEC · cheapest at ${esc(o.place)}</small></span><button onclick="goShop(${jsq(o.place)},${jsq(r.it.name)})">show</button>` : `<span class="dim">${ready ? 'not sold in UEX data' : 'looking…'}</span>`}</div>`; }).join('');
-  let stops = '';
-  if (ready) {
-    const per = new Map();
-    for (const r of rows) for (const o of offersOf(r.it.name) || []) { const e = per.get(o.place) || {place: o.place, sys: o.system, got: new Map()}; if (!e.got.has(r.it.name)) e.got.set(r.it.name, o.buy * r.n); per.set(o.place, e); }
-    const best = [...per.values()].map(e => ({...e, n: e.got.size, sum: [...e.got.values()].reduce((a, b) => a + b, 0)})).sort((a, b) => b.n - a.n || a.sum - b.sum).slice(0, 3);
-    if (rows.length > 1 && best.length) stops = `<h4>Best single stops</h4>${best.map(b => `<div class="offer"><b>${b.n} of ${rows.length}</b><span>${esc(b.place)}<small> · ${esc(b.sys)} · ${num(b.sum)} aUEC${b.n < rows.length ? ' for those' : ''}</small></span><button onclick="goShop(${jsq(b.place)},'')">open</button></div>`).join('')}`;
+  const byName = new Map(); for (const x of ch) { const e = byName.get(x.it.name) || {it: x.it, name: x.it.name, n: 0}; e.n++; byName.set(x.it.name, e); }
+  const all = [...byName.values()]; loadOffers(all.map(r => r.name));
+  const got = new Set(gotAll()[SEL] || []), todo = all.filter(r => !got.has(r.it.class_name)), ready = todo.every(r => offersOf(r.name));
+  const nm = r => `${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}`;
+  const tick = r => `<input type="checkbox" title="tick when you have bought it" ${got.has(r.it.class_name) ? 'checked' : ''} onchange="setGot(${jsq(r.it.class_name)},this.checked)">`;
+  const head = sub => `<h3 class="pgh">${HUD.icon('cash')}Shopping plan<small>${sub}</small></h3>`;
+  const done = all.filter(r => got.has(r.it.class_name)).map(r => `<div class="slrow got">${tick(r)}<b>${nm(r)}</b><span>bought</span></div>`).join('');
+  if (!ready) return `<div class="pcard shoplist">${head(todo.length + ' to buy')}<div class="empty">Looking up prices…</div>${done}</div>`;
+  const rows = todo.map(r => ({...r, offers: offersOf(r.name) || []})), can = rows.filter(r => r.offers.length), none_ = rows.filter(r => !r.offers.length), home = sysNow();
+  const memo = JSON.stringify([home, HERE, can.map(r => [r.name, r.n, r.offers.length, r.offers[0].buy])]);
+  if (PLANMEMO.key !== memo) {
+    const local = can.map(r => ({...r, offers: r.offers.filter(o => o.system === home)}));
+    PLANMEMO = {key: memo, few: planStops(can, home), cheap: planStops(can.map(r => ({...r, offers: r.offers.filter(o => o.buy === r.offers[0].buy)})), home), home: home ? planStops(local, home) : null};
   }
-  return `<div class="pcard shoplist"><h3 class="pgh">${HUD.icon('cash')}Shopping list<small>${rows.length} part${rows.length === 1 ? '' : 's'} · ${total ? num(total) + ' aUEC at cheapest' : '—'}</small></h3>${list}${stops}</div>`;
+  const st = n => n + (n === 1 ? ' stop' : ' stops');
+  const modes = [['few', 'Fewest stops', 'as few places as possible'], ['cheap', 'Cheapest', 'every part at its lowest reported price'], ['home', 'Stay in ' + home, 'only shops in the system you are in']].filter(m => PLANMEMO[m[0]] && (m[0] !== 'home' || PLANMEMO.few.away) && (m[0] !== 'cheap' || PLANMEMO.cheap.sum < PLANMEMO.few.sum));
+  const mode = modes.some(m => m[0] === PLANMODE) ? PLANMODE : 'few', P = PLANMEMO[mode], bal = balance();
+  const pills = modes.length > 1 ? `<div class="plmodes">${modes.map(m => `<button class="${m[0] === mode ? 'on' : ''}" title="${esc(m[2])}" onclick="setPlanMode('${m[0]}')"><b>${esc(m[1])}</b><small>${st(PLANMEMO[m[0]].stops.length)} · ${num(PLANMEMO[m[0]].sum)}</small></button>`).join('')}</div>` : '';
+  const stops = P ? P.stops.map((x, i) => `<div class="plstop"><div class="plh"><em>${i + 1}</em><b>${esc(x.place)}</b><small>${x.place === HERE ? 'you are here' : esc(x.system) + (x.body && x.body !== x.place ? ' · ' + esc(x.body) : '')}</small><button onclick="goShop(${jsq(x.place)},'')">open</button></div>${x.items.map(({r, o}) => `<div class="slrow">${tick(r)}<b>${nm(r)}</b><span>${num(o.buy * r.n)}<small> · ${esc(o.shop)}</small></span></div>`).join('')}</div>`).join('') : '';
+  const miss = none_.map(r => `<div class="slrow">${tick(r)}<b>${nm(r)}</b><span class="dim">no shop in the UEX data</span></div>`).join('');
+  const left = P && bal != null ? bal - P.sum : null;
+  const sum = P ? `<dl class="plsum"><dt>Total</dt><dd>${num(P.sum)} aUEC</dd>${left == null ? '' : `<dt>Balance</dt><dd class="pii">${num(bal)}</dd><dt>${left >= 0 ? 'Left after' : 'Short by'}</dt><dd class="pii ${left >= 0 ? 'good' : 'badc'}">${num(Math.abs(left))}</dd>`}</dl>` : '';
+  return `<div class="pcard shoplist">${head(todo.length ? todo.length + ' part' + (todo.length === 1 ? '' : 's') + ' to buy' : 'all bought')}${pills}${stops}${miss}${done}${sum}</div>`;
 }
 function itemByName(name) {
   const lc = String(name).toLowerCase(); let it = null;
@@ -1437,7 +1521,7 @@ function renderPlannerIcons(mode) {
   if (L2) {
     const all = wItems.concat(cItems(Object.keys(CKIND))), sel = all.find(x => x.sp.port_id === PSEL);
     l2rail = sel ? slotDetail(sel.sp, sel.comp, sel.kind)
-      : (PL.armor ? `<h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures</h3><p class="gline">Stock figures · % is damage the armour stops</p>${HUD.armorTiles(PL.armor)}` : '') + shoppingList() + '<p class="gline">Click a part to see and change it here.</p>';
+      : shoppingList() + (PL.armor ? `<h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures</h3><p class="gline">Stock figures · % is damage the armour stops</p>${HUD.armorTiles(PL.armor)}` : '') + '<p class="gline">Click a part to see and change it here.</p>';
   }
   const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
   const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} guns <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');

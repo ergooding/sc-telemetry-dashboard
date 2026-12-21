@@ -519,3 +519,18 @@ body.l2all .sect{color:var(--dim);font-size:9px;letter-spacing:2px;text-transfor
 .shtab.smart th.p,.shtab.smart td.p{text-align:right;width:1%}.shtab.smart td.nm{white-space:normal;cursor:pointer}.shtab.smart tr{cursor:pointer}
 .shtab.smart td.nm .fit{margin-left:6px;padding:0 4px}.shtab.smart td.nm .plan{margin-left:4px;padding:0 6px}.shtab.smart td.nm .vs{margin-left:6px}
 .shtab.smart .cbadge,.shtab.smart td .tcls{font-size:9px}
+
+/* shopping plan */
+.toodear{color:var(--bad,#ff5a5a);opacity:.85}
+.plmodes{display:flex;gap:4px;margin:6px 0}.plmodes button{flex:1;display:flex;flex-direction:column;gap:1px;padding:4px 6px;border:1px solid #17445a;background:rgba(10,28,40,.9);color:var(--fg);font:inherit;font-size:11px;cursor:pointer;text-align:left}
+.plmodes button.on{border-color:var(--acc);background:rgba(56,232,255,.12)}.plmodes small{color:var(--dim);font-size:10px}
+.plstop{margin-top:8px}.plh{display:flex;align-items:center;gap:7px}.plh em{font-style:normal;font-size:10px;border:1px solid var(--acc);color:var(--acc);padding:0 5px}.plh small{color:var(--dim);flex:1}
+.plh button{padding:1px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid #17445a;background:rgba(10,28,40,.9);color:var(--acc);cursor:pointer}
+.shoplist .slrow{gap:7px}.shoplist .slrow>b{min-width:0;font-weight:600}.shoplist .slrow>span{text-align:right}.shoplist .slrow input{margin:0;accent-color:var(--acc)}.slrow.got{opacity:.5}.slrow.got>b{text-decoration:line-through}
+.plsum{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:8px 0 0;font-size:12px}.plsum dt{color:var(--dim)}.plsum dd{margin:0;text-align:right;font-weight:600}
+.l2 .srail .shoplist{margin:0 0 12px;padding:0;border:0;background:none}
+/* preflight */
+#c-pre h2{display:flex;align-items:center}.prest{margin-left:10px;font-size:10px;padding:1px 7px;border:1px solid currentColor}.prest.ok{color:var(--ok)}.prest.warn{color:var(--warn)}.prest.bad{color:var(--bad,#ff5a5a)}
+.pfrow{display:grid;grid-template-columns:20px auto 1fr;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(15,49,64,.6);font-size:12px}.pfrow b{white-space:nowrap}.pfrow .ico{width:18px;height:18px}.pfrow small{color:var(--dim);text-align:right}
+.pfrow.warn .ico,.pfrow.warn b{color:var(--warn)}.pfrow.bad .ico,.pfrow.bad b{color:var(--bad,#ff5a5a)}#c-pre .gline{margin:6px 0 0}
+.srail{scrollbar-width:thin;scrollbar-color:#17445a transparent}
