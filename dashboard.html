@@ -90,6 +90,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
   <span id="ctxbadge" class="ctxbadge"></span>
   <span id="hgame"></span><span id="hperf"></span>
   <label class="auto" title="Switch tabs automatically when what you are doing changes (ship, on foot, EVA…). Your own tab choice sticks until the context changes."><input type="checkbox" id="auto" checked> follow context</label>
+  <label class="auto demotog" title="Replay a recorded session as a simulated feed (no game needed). Pick the recording in Settings."><input type="checkbox" id="demotog" onchange="demoHeader(this.checked)"> demo feed</label>
   <span id="hframes" style="margin-left:auto;color:var(--dim)"></span>
 </header>
 <div id="demobar" class="demobar"></div>
@@ -301,7 +302,7 @@ function render() {
   const fps = g('game.debug.fps');
   $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
-  document.body.classList.toggle('demo', !!ST.demo);
+  document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
   $('demobar').innerHTML = ST.demo ? `DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}) · personal details replaced · nothing is sent to the game <button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
 
   const inVeh = has('vehicle.');
@@ -1112,8 +1113,21 @@ async function demoPoll() {
   $('demo-go').textContent = DEMO.active ? 'Stop demo' : 'Start demo'; $('demo-go').disabled = !DEMO.active && !DEMO.files.length;
   $('demo-stat').innerHTML = DEMO.active ? `<span class="warnc">● replaying ${esc(DEMO.active)} · ${DEMO.speed}× · ${Math.round((DEMO.pos || 0) * 100)}% through, then loops</span>` : (DEMO.files.length ? 'Not running.' : 'Record a session first: start the collector with the <code>--capture</code> option while you play.');
 }
+async function demoHeader(on) {
+  const cb = $('demotog'); cb.disabled = true;
+  try {
+    if (on) {
+      if (!DEMO) await demoPoll();
+      const files = (DEMO && DEMO.files) || [];
+      const file = store.get('demofile') && files.some(f => f.name === store.get('demofile')) ? store.get('demofile') : (files.slice().sort((a, b) => b.mb - a.mb)[0] || {}).name;  // default: the richest recording
+      if (!file) { ctxToast('no recordings yet: start the collector with --capture while you play'); cb.checked = false; return; }
+      await post('/api/demo', {on: true, file, speed: +(store.get('demospeed') || 1)});
+    } else await post('/api/demo', {on: false});
+  } finally { cb.disabled = false; setTimeout(() => { demoPoll(); setPoll(); }, 500); }
+}
 async function demoToggle() {
   const on = !(DEMO && DEMO.active);
+  if (on) { store.set('demofile', $('demo-file').value); store.set('demospeed', $('demo-speed').value); }
   await post('/api/demo', on ? {on: true, file: $('demo-file').value, speed: +$('demo-speed').value} : {on: false});
   ctxToast(on ? 'demo started' : 'demo stopped'); setTimeout(() => { demoPoll(); setPoll(); }, 500);
 }
@@ -1144,7 +1158,7 @@ async function setSave(which) {
   const id = which === 'game' ? 'set-game-stat' : 'set-uex-stat';
   if (r.error) { setMsg(id, r.error, false); return; }
   if (which === 'game') { $('set-pass').value = ''; delete $('set-addr').dataset.touched; } else $('set-uex').value = '';
-  setMsg(id, r.message, true); setPoll();
+  setMsg(id, r.message, true); setPoll(); demoPoll();
 }
 async function setClear(what) { await post('/api/settings', {clear: [what], remember: $('set-remember').checked}); setMsg(what === 'passphrase' ? 'set-game-stat' : 'set-uex-stat', 'removed', true); setPoll(); }
 async function setForget() { await post('/api/settings', {remember: false}); $('set-remember').checked = false; $('set-remember').dataset.touched = '1'; ctxToast('saved credentials removed'); setPoll(); }
