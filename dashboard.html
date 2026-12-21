@@ -869,12 +869,24 @@ async function shopsRefresh() {
   const r = await fetch('/api/shops/refresh', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-SC-Control': '1'}, body: '{}'});
   const j = await r.json(); ctxToast(j.message || j.error || 'ok'); SHKEY = ''; pollShops();
 }
-const SHKIND = {'Systems · Power Plants': 'PowerPlant', 'Systems · Coolers': 'Cooler', 'Systems · Quantum Drives': 'QuantumDrive', 'Systems · Shield Generators': 'Shield'};
+const SHKIND = {'Systems · Power Plants': 'PowerPlant', 'Systems · Coolers': 'Cooler', 'Systems · Quantum Drives': 'QuantumDrive', 'Systems · Shield Generators': 'Shield', 'Vehicle Weapons · Guns': 'Gun'};
+const GSIZES = [1, 2, 3, 4, 5, 6], SHTRIED = new Set();
 const SHSIZES = [1, 2, 3, 4], SHX = new Set(), SHWANT = new Set();
 function shKind(k) { return SHKIND[k] || SHKIND[(k || '').replace(/^Systems · /, 'Systems · ')] || null; }
-function shFind(kind, name) { for (const z of SHSIZES) { const c = CCAT[kind + ':' + z]; const it = c && (c.items || []).find(i => i.name.toLowerCase() === name.toLowerCase()); if (it) return it; } return null; }
+function shFind(kind, name) {
+  if (kind === 'Gun') { for (const z of GSIZES) { const it = ((WCAT[z] || {}).items || []).find(i => i.name.toLowerCase() === name.toLowerCase()); if (it) return it; } return null; }
+  for (const z of SHSIZES) { const c = CCAT[kind + ':' + z]; const it = c && (c.items || []).find(i => i.name.toLowerCase() === name.toLowerCase()); if (it) return it; } return null; }
+const shLoaded = kind => kind === 'Gun' ? GSIZES.every(z => WCAT[z] && WCAT[z].state === 'ok') : SHSIZES.every(z => CCAT[kind + ':' + z] && CCAT[kind + ':' + z].state === 'ok' && (!CCAT[kind + ':' + z].items.length || CCAT[kind + ':' + z].items[0].details));
 async function shLoad(kind) {
   SHWANT.add(kind);
+  if (kind === 'Gun') {
+    for (let t = 0; t < 40 && SHWANT.has(kind); t++) {
+      let pending = false;
+      await Promise.all(GSIZES.map(async z => { if (WCAT[z] && WCAT[z].state === 'ok') return; WCAT[z] = await (await fetch('/api/weapons?size=' + z)).json(); if (WCAT[z].state !== 'ok') pending = true; }));
+      renderShops(); if (!pending) break; await new Promise(r => setTimeout(r, 3000));
+    }
+    SHWANT.delete(kind); return;
+  }
   for (let t = 0; t < 40 && SHWANT.has(kind); t++) {
     let pending = false;
     await Promise.all(SHSIZES.map(async z => { const key = kind + ':' + z; if (CCAT[key] && CCAT[key].state === 'ok' && (!CCAT[key].items.length || CCAT[key].items[0].details)) return; CCAT[key] = await (await fetch(`/api/catalogue?kind=${kind}&size=${z}`)).json(); if (CCAT[key].state !== 'ok') pending = true; }));
@@ -915,9 +927,16 @@ function renderShops() {
   const rowsFor = (its, kind, hasSell) => its.map(i => {
     if (!kind) return `<tr><td>${esc(i.name)}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>`;
     const xk = kind + '|' + i.name, open = SHX.has(xk), it = shFind(kind, i.name);
-    const info = it ? `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}` : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
-    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? cdetail(it) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
+    if (!shLoaded(kind) && !SHWANT.has(kind) && !SHTRIED.has(kind)) { SHTRIED.add(kind); setTimeout(() => shLoad(kind), 0); }   // load the catalogue as soon as such rows are shown, so fit / compare / plan appear without expanding
+    const info = it ? (kind === 'Gun' ? `<small>S${it.size} · ${num(it.dps)} dps</small>` : `${it.size != null ? '<small>S' + it.size + '</small> ' : ''}${cbadge(it)}`) : (SHWANT.has(kind) ? '<small>loading…</small>' : '');
+    return `<tr><td><button class="xb" onclick="shToggle('${kind}',${esc(JSON.stringify(i.name)).replace(/'/g, '&#39;')})">${open ? '▾' : '▸'}</button> ${esc(i.name)} ${info}${fitBadge(i.name)}</td><td class="p">${fmt(i.buy)}</td>${hasSell ? `<td class="p">${fmt(i.sell)}</td>` : ''}</tr>` + (open ? `<tr class="cx"><td colspan="${hasSell ? 3 : 2}">${it ? shDetail(kind, it, i.name) : '<div class="cdet dim">' + (SHWANT.has(kind) ? 'Fetching component data from the Star Citizen Wiki (once, then cached for a week)…' : 'Not found in the wiki catalogue (sizes 1–4).') + '</div>'}</td></tr>` : '');
   }).join('');
+  const shDetail = (kind, it, name) => {
+    const f = fitFor(name), eq = f && catItem(f.slots[0].stock), cmp = f && !f.slots.some(sp => sp.stock === it.class_name) ? `<button class="plan" onclick="compareShop('${it.class_name}')">⇄ compare with equipped</button>` : '';
+    if (kind !== 'Gun') return cdetail(it, eq && eq.kind === it.kind ? eq : null) + cmp;
+    const c = (l, k, u = '') => it[k] != null ? `<div class="tile cy pt"><b>${num(it[k])}${u}</b><small>${l}</small>${eq && eq[k] != null ? dl(it[k], eq[k] || 0) : ''}</div>` : '';
+    return `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('fire rate', 'rpm', ' rpm')}${c('range', 'range', ' m')}${c('proj. speed', 'speed', ' m/s')}${c('ammo', 'ammo')}</div><div class="cdet"><div><span>Maker</span><b>${esc(it.maker || '')}</b></div><div><span>Damage</span><b>${esc((it.dmg_types || []).map(x => DMGN[x] || x).join(', '))}</b></div></div>${cmp}`;
+  };
   const shopTable = (its, k, hasSell) => `<table class="shtab"><tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>${rowsFor(its, shKind(k), hasSell)}</table>`;
   const prices = its => { const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0)); return isFinite(lo) && hi ? (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''; };
   const data = d.shops.map(sh => {
