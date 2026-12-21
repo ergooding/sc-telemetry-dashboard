@@ -366,3 +366,11 @@ body.demo .demotog{color:var(--warn)}
 /* stat-tile tooltips: breakdown bars */
 #wtip .brks{margin:6px 0}.brk{position:relative;display:grid;grid-template-columns:1fr auto 34px;gap:6px;padding:1px 0;font-size:11px}.brk i{position:absolute;left:0;bottom:0;height:2px;background:var(--acc);opacity:.7}
 .brk b{font-weight:600}.brk em{font-style:normal;text-align:right;color:var(--dim)}
+
+/* slots left out of the totals */
+.ptile.dis{opacity:.38;border-style:dashed}.ptile.dis::after{content:"";position:absolute;left:8%;right:8%;top:50%;border-top:2px solid var(--dim);transform:rotate(-12deg)}
+.rowtog{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;padding:0}
+.rowtog i{width:22px;height:11px;border:1px solid #35606f;border-radius:6px;position:relative;margin-left:4px}.rowtog i::after{content:"";position:absolute;top:1px;left:1px;width:7px;height:7px;border-radius:50%;background:#35606f}
+.rowtog.on i{border-color:var(--acc)}.rowtog.on i::after{left:12px;background:var(--acc)}.rowtog:hover{color:var(--acc)}
+.incl{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);margin-right:8px}
+.excl{margin:6px 0;padding:4px 10px;border:1px dashed #7a5510;color:var(--warn);font-size:11px;letter-spacing:.5px}.excl button{margin-left:10px;padding:1px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--warn);background:none;color:var(--warn);cursor:pointer}
