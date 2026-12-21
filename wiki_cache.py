@@ -34,7 +34,10 @@ NEGATIVE_S = 24 * 3600
 ITEMS_TTL_S = 7 * 24 * 3600
 ITEM_PAGE = 100
 COMPONENT_TYPES = ("Shield", "PowerPlant", "Cooler", "QuantumDrive", "Radar")
-CATALOGUE_KINDS = ("WeaponGun",) + COMPONENT_TYPES
+# personal gear: fetched whole (all sizes), only when that shop category is opened
+FPS_TYPES = ("WeaponPersonal", "Char_Armor_Helmet", "Char_Armor_Torso", "Char_Armor_Arms", "Char_Armor_Legs",
+             "Char_Armor_Backpack", "Char_Armor_Undersuit")
+CATALOGUE_KINDS = ("WeaponGun",) + COMPONENT_TYPES + FPS_TYPES
 MANUAL_COOLDOWN_S = 600
 HTTP_TIMEOUT = 20
 
@@ -156,6 +159,25 @@ class WikiCache:
         }
 
     @staticmethod
+    def _slim_fps(it):
+        """The handful of properties worth a table column for personal weapons and armour."""
+        out = {"name": it.get("name"), "class_name": it.get("class_name"), "size": it.get("size"), "mass": it.get("mass"),
+               "maker": dig(it, "manufacturer", "name"), "sub": it.get("sub_type_label")}
+        pw = it.get("personal_weapon")
+        if pw:
+            out.update({"dclass": pw.get("class"), "wtype": pw.get("type"), "dps": dig(pw, "damage", "dps_total"),
+                        "alpha": dig(pw, "damage", "alpha_total"), "rpm": pw.get("rpm"), "range": pw.get("effective_range"),
+                        "mag": pw.get("magazine_size")})
+        ar = it.get("suit_armor") or it.get("clothing")
+        if ar:
+            phys = dig(ar, "damage_resistance", "physical", "multiplier")
+            out.update({"reduce": None if phys is None else round((1 - phys) * 100),
+                        "tmin": dig(it, "temperature_resistance", "min"), "tmax": dig(it, "temperature_resistance", "max"),
+                        "rad": dig(it, "radiation_resistance", "maximum_radiation_capacity"),
+                        "store": dig(it, "inventory", "scu_converted") or dig(it, "resource_container", "capacity", "value")})
+        return out
+
+    @staticmethod
     def _power_draw(it):
         """Power segments consumed (shield/cooler/QD/radar) from the item's resource network, Online state."""
         for st in dig(it, "resource_network", "states", default=[]) or []:
@@ -234,11 +256,14 @@ class WikiCache:
             size = int(size)
         except (TypeError, ValueError):
             return {"state": "none", "items": []}
+        fps = kind in FPS_TYPES
+        if fps:
+            size = 0  # one list per type, every size
         key = f"items:{kind}:{size}"
         rec = self._read(self._items_path(size, kind))
         now = time.time()
-        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind != "WeaponGun" and rec.get("v") != 2))
-        if (rec is None or stale) and key not in self.pending and now >= self.paused_until and 1 <= size <= 12:
+        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind in COMPONENT_TYPES and rec.get("v") != 2))
+        if (rec is None or stale) and key not in self.pending and now >= self.paused_until and (fps or 1 <= size <= 12):
             self.pending.add(key)
             self.q.put((key, False))
         if rec is None:
@@ -256,9 +281,11 @@ class WikiCache:
     def _fetch_items(self, kind, size):
         out, page, last = [], 1, 1
         inc = "&include=vehicle_weapon,ammunition" if kind == "WeaponGun" else ""
-        while page <= last and page <= 5:
+        fps = kind in FPS_TYPES
+        by_size = "" if fps else f"&filter[size]={size}"
+        while page <= last and page <= (8 if fps else 5):
             status, headers, body = self._http(
-                f"/items?filter[type]={kind}&filter[size]={size}{inc}&page[size]={ITEM_PAGE}&page[number]={page}")
+                f"/items?filter[type]={kind}{by_size}{inc}&page[size]={ITEM_PAGE}&page[number]={page}")
             if status != 200:
                 if status != "capped":
                     self._backoff(status, headers)
@@ -268,7 +295,7 @@ class WikiCache:
             except ValueError:
                 self.last_error = "unreadable items response"
                 return
-            slim = self._slim_weapon if kind == "WeaponGun" else (lambda it, k=kind: self._slim_component(k, it))
+            slim = self._slim_weapon if kind == "WeaponGun" else self._slim_fps if fps else (lambda it, k=kind: self._slim_component(k, it))
             out += [slim(it) for it in j.get("data", [])]
             last = dig(j, "meta", "last_page", default=1) or 1
             page += 1

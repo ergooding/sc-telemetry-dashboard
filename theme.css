@@ -508,3 +508,14 @@ body.l2all .shtab.plan td{padding:2px 8px;white-space:nowrap}body.l2all .shtab.p
 body.l2all #c-locale h2{margin-bottom:6px}
 body.l2all .qts.idle{align-items:center}body.l2all .qts.idle .qt-c{display:none}
 body.l2all .sect{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;margin:10px 0 5px}
+
+/* context-aware shop tables */
+.tbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 4px}.tbar .grow{flex:1}
+.tbar label{color:var(--dim);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;display:flex;gap:4px;align-items:center}
+.tbar select,.tbar button{background:rgba(10,28,40,.9);border:1px solid #17445a;color:var(--fg);font:inherit;font-size:11px;padding:2px 7px;cursor:pointer}
+.tbar button.on{border-color:var(--ok);color:var(--ok)}.tbar button:disabled{opacity:.35;cursor:default}.tbar small{color:var(--dim)}
+.l2 .shtab.smart{table-layout:auto}.l2 .shtab.smart th{padding:3px 6px;white-space:nowrap}.l2 .shtab.smart td{padding:3px 6px;white-space:nowrap}
+.shtab.smart th.s{cursor:pointer}.shtab.smart th.s:hover,.shtab.smart th.on{color:var(--acc)}
+.shtab.smart th.p,.shtab.smart td.p{text-align:right;width:1%}.shtab.smart td.nm{white-space:normal;cursor:pointer}.shtab.smart tr{cursor:pointer}
+.shtab.smart td.nm .fit{margin-left:6px;padding:0 4px}.shtab.smart td.nm .plan{margin-left:4px;padding:0 6px}.shtab.smart td.nm .vs{margin-left:6px}
+.shtab.smart .cbadge,.shtab.smart td .tcls{font-size:9px}

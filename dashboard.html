@@ -928,7 +928,67 @@ async function shLoad(kind) {
   }
   SHWANT.delete(kind);
 }
-function shToggle(kind, name) { const k = kind + '|' + name, had = SHX.has(k); if (L2) SHX.clear(); had ? SHX.delete(k) : SHX.add(k); renderShops(); if (SHX.has(k)) shLoad(kind); }
+// ---- context-aware shop tables: columns depend on the category; sortable, filterable, paged
+const FPSKIND = {'Armor · Helmets': 'Char_Armor_Helmet', 'Armor · Torso': 'Char_Armor_Torso', 'Armor · Arms': 'Char_Armor_Arms', 'Armor · Legs': 'Char_Armor_Legs', 'Armor · Backpacks': 'Char_Armor_Backpack', 'Undersuits': 'Char_Armor_Undersuit', 'Personal Weapons': 'WeaponPersonal'};
+const FCAT = {}, TSTATE = {}; let TKEYS = [], PER = +(localStorage.getItem('perpage') || 25);
+async function fpsLoad(kind) {
+  if (FCAT[kind]) return; FCAT[kind] = {state: 'fetching', items: []};
+  for (let t = 0; t < 60; t++) {
+    let j; try { j = await (await fetch(`/api/catalogue?kind=${kind}&size=0`)).json(); } catch (e) { break; }
+    if (j.state === 'ok') { const by = new Map(); for (const i of j.items) by.set(String(i.name).toLowerCase(), i); FCAT[kind] = {state: 'ok', items: j.items, by}; renderShops(); return; }
+    FCAT[kind].state = j.state; renderShops(); await new Promise(r => setTimeout(r, 3000));
+  }
+  delete FCAT[kind];
+}
+const tstate = k => TSTATE[k] || (TSTATE[k] = {sort: 'name', dir: 1, page: 0, f: {}});
+function shSort(n, col) { const t = tstate(TKEYS[n]); if (t.sort === col) t.dir = -t.dir; else { t.sort = col; t.dir = ['name', 'price', 'class', 'grade', 'type', 'sub'].includes(col) ? 1 : -1; } t.page = 0; renderShops(); }
+function shFilter(n, col, v) { const t = tstate(TKEYS[n]); t.f[col] = v; t.page = 0; renderShops(); }
+function shPage(n, d) { tstate(TKEYS[n]).page += d; renderShops(); }
+function shPer(v) { PER = +v; localStorage.setItem('perpage', v); Object.values(TSTATE).forEach(t => t.page = 0); renderShops(); }
+function shClear(n) { const t = tstate(TKEYS[n]); t.f = {}; t.page = 0; renderShops(); }
+// [id, heading, value(row), filterable, format]
+function shCols(kind, fps, hasSell) {
+  const n0 = v => v == null ? '—' : num(v), c = (id, label, get, filter, fmt = n0) => ({id, label, get, filter, fmt}), txt = v => v == null || v === '' ? '—' : esc(v), size = v => v == null ? '—' : 'S' + v;
+  const price = [c('price', 'price aUEC', r => r.i.buy || null, false)].concat(hasSell ? [c('sell', 'sell aUEC', r => r.i.sell || null, false)] : []);
+  if (kind === 'Gun') return [c('size', 'size', r => r.it && r.it.size, true, size), c('grade', 'grade', r => r.it && r.it.grade, true, txt), c('type', 'type', r => r.it && r.it.kind, true, txt),
+    c('dps', 'dps', r => r.it && r.it.dps), c('sustained', 'sust.', r => r.it && r.it.sustained), c('alpha', 'alpha', r => r.it && r.it.alpha), c('rpm', 'rpm', r => r.it && r.it.rpm), c('range', 'range m', r => r.it && r.it.range), ...price];
+  if (kind) return [c('size', 'size', r => r.it && r.it.size, true, size), c('class', 'class', r => r.it && r.it.class, true, v => v ? `<span class="cls c-${esc(v.toLowerCase())}">${esc(v)}</span>` : '—'), c('grade', 'grade', r => r.it && r.it.grade, true, txt),
+    ...CKIND[kind].cols.map(k => c(k[0], k[1].toLowerCase(), r => r.it && r.it.s && r.it.s[k[0]], false, v => v == null ? '—' : k[2](v))), c('power', 'power', r => r.it && r.it.power), c('em', 'EM', r => r.it && r.it.em), ...price];
+  if (fps === 'WeaponPersonal') return [c('type', 'type', r => r.it && r.it.wtype, true, txt), c('dclass', 'class', r => r.it && r.it.dclass, true, txt), c('size', 'size', r => r.it && r.it.size, true, size),
+    c('dps', 'dps', r => r.it && r.it.dps), c('alpha', 'alpha', r => r.it && r.it.alpha), c('rpm', 'rpm', r => r.it && r.it.rpm), c('mag', 'mag', r => r.it && r.it.mag), c('range', 'range m', r => r.it && r.it.range), ...price];
+  if (fps) return [...(fps === 'Char_Armor_Undersuit' ? [] : [c('sub', 'weight', r => r.it && r.it.sub !== 'Undefined' ? r.it.sub : null, true, txt)]),
+    c('reduce', 'dmg cut %', r => r.it && r.it.reduce), c('tmin', 'min °C', r => r.it && r.it.tmin), c('tmax', 'max °C', r => r.it && r.it.tmax), c('rad', 'rad. capacity', r => r.it && r.it.rad), c('store', 'storage µSCU', r => r.it && r.it.store), c('mass', 'mass kg', r => r.it && r.it.mass), ...price];
+  return price;
+}
+function smartTable(its, cat, hasSell, tkey, h) {
+  const kind = shKind(cat), fps = FPSKIND[cat], n = TKEYS.push(tkey) - 1, t = tstate(tkey);
+  if (kind && !shLoaded(kind) && !SHWANT.has(kind) && !SHTRIED.has(kind)) { SHTRIED.add(kind); setTimeout(() => shLoad(kind), 0); }
+  if (fps && !FCAT[fps]) setTimeout(() => fpsLoad(fps), 0);
+  const look = i => kind ? shFind(kind, i.name) : fps && FCAT[fps] && FCAT[fps].by ? FCAT[fps].by.get(i.name.toLowerCase()) : null;
+  const rows = its.map(i => ({i, it: look(i)})), cols = shCols(kind, fps, hasSell);
+  // filters offer only the values present in this list
+  const filters = cols.filter(c => c.filter).map(c => { const vals = [...new Set(rows.map(c.get).filter(v => v != null && v !== ''))].sort((a, b) => a > b ? 1 : -1); return vals.length > 1 ? `<label>${c.label}<select onchange="shFilter(${n},'${c.id}',this.value)"><option value="">all</option>${vals.map(v => `<option value="${esc(v)}" ${String(t.f[c.id]) === String(v) ? 'selected' : ''}>${c.id === 'size' ? 'S' : ''}${esc(v)}</option>`).join('')}</select></label>` : ''; }).join('');
+  let view = rows.filter(r => cols.every(c => !c.filter || !t.f[c.id] || String(c.get(r)) === String(t.f[c.id])));
+  if (kind && t.f.fit) view = view.filter(r => fitFor(r.i.name));
+  const sc = cols.find(c => c.id === t.sort), val = sc ? sc.get : r => r.i.name.toLowerCase();
+  view.sort((a, b) => { const x = val(a), y = val(b), xn = x == null || x === '', yn = y == null || y === ''; if (xn || yn) return xn - yn || a.i.name.localeCompare(b.i.name); return (x > y ? 1 : x < y ? -1 : 0) * t.dir || a.i.name.localeCompare(b.i.name); });
+  const pages = Math.max(1, Math.ceil(view.length / PER)); t.page = Math.min(Math.max(0, t.page), pages - 1);
+  const shown = view.slice(t.page * PER, (t.page + 1) * PER);
+  const th = (id, label, cls = '') => `<th class="s ${cls}${t.sort === id ? ' on' : ''}" onclick="shSort(${n},'${id}')">${label}${t.sort === id ? (t.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
+  const xkind = kind || fps || 'item';
+  const loading = (kind && !shLoaded(kind)) || (fps && (!FCAT[fps] || FCAT[fps].state !== 'ok'));
+  const body = shown.map(r => {
+    const name = r.i.name, open = SHX.has(xkind + '|' + name);
+    if (open) h.rail = `<h3>${esc(name)}</h3><div class="fitted"><small>${r.i.buy ? num(r.i.buy) + ' aUEC' : ''}${r.it && r.it.maker && !/^unknown/i.test(r.it.maker) ? ' · ' + esc(r.it.maker) : ''}</small></div>` + (r.it && kind ? h.detail(kind, r.it, name) : `<div class="tiles small pstats">${cols.filter(c => c.get(r) != null && c.get(r) !== '').map(c => `<div class="tile cy pt"><b>${c.fmt(c.get(r), r)}</b><small>${c.label}</small></div>`).join('')}</div>`) + (r.it ? '' : '<p class="gline">No wiki data for this item.</p>');
+    return `<tr class="${open ? 'on' : ''}" onclick="if(!event.target.closest('button'))shToggle('${xkind}',${jsq(name)})"><td class="nm">${esc(name)}${kind ? h.fit(name) + h.vs(kind, r.it) : ''}${!r.it && (kind || fps) && !loading ? ' <small class="dim">no wiki data</small>' : ''}</td>${cols.map(c => `<td class="p">${c.fmt(c.get(r), r)}</td>`).join('')}</tr>`;
+  }).join('');
+  const active = Object.values(t.f).some(Boolean);
+  if (kind) h.kind = h.kind || kind;
+  return `<div class="tbar">${filters}${kind && PL && PL.state === 'ok' ? `<button class="fitonly${t.f.fit ? ' on' : ''}" onclick="shFilter(${n},'fit',${t.f.fit ? "''" : 1})">fits ${esc(PL.name || 'my ship')}</button>` : ''}${active ? `<button onclick="shClear(${n})">clear</button>` : ''}<span class="grow"></span>${loading ? '<small>loading item details…</small>' : ''}<small>${view.length ? t.page * PER + 1 : 0}–${t.page * PER + shown.length} of ${view.length}${view.length !== its.length ? ' (of ' + its.length + ')' : ''}</small>
+    <select onchange="shPer(this.value)" title="rows per page">${[15, 25, 50, 100].map(v => `<option ${v === PER ? 'selected' : ''}>${v}</option>`).join('')}</select><button ${t.page ? '' : 'disabled'} onclick="shPage(${n},-1)">‹</button><small>${t.page + 1}/${pages}</small><button ${t.page < pages - 1 ? '' : 'disabled'} onclick="shPage(${n},1)">›</button></div>
+    <table class="shtab smart"><tr>${th('name', 'item', 'nm')}${cols.map(c => th(c.id, c.label, 'p')).join('')}</tr>${body || `<tr><td colspan="${cols.length + 1}" class="dim">Nothing matches these filters.</td></tr>`}</table>`;
+}
+function shToggle(kind, name) { const k = kind + '|' + name, had = SHX.has(k); if (L2) SHX.clear(); had ? SHX.delete(k) : SHX.add(k); renderShops(); if (SHX.has(k) && CKIND[kind] || SHX.has(k) && kind === 'Gun') shLoad(kind); }
 function renderShops() {
   const el = $('c-shops'), d = SH;
   const hold = (el.querySelector('#shq') || {}).value;
@@ -967,7 +1027,7 @@ function renderShops() {
   const statOf = (kind, it) => !it ? null : kind === 'Gun' ? it.dps : (CKIND[kind] && it.s ? it.s[CKIND[kind].cols[0][0]] : null);
   const vsFitted = (kind, it) => { if (!L2 || !it) return ''; const f = fitFor(it.name); if (!f) return ''; const sp = f.slots[0], eq = catItem(pick(sp) || sp.stock), a = statOf(kind, it), b = statOf(kind, eq); if (a == null || b == null || eq.class_name === it.class_name) return ''; const d = a - b; return ` <span class="vs ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" title="compared with ${esc(eq.name)} in ${esc(tidy(sp.label))}">${d > 0 ? '▲ ' : d < 0 ? '▼ ' : '= '}${d ? num(Math.abs(Math.round(d * 10) / 10)) : 'same'}</span>`; };
   const fittedPanel = kind => {
-    if (!PL || PL.state !== 'ok' || !kind) return '<div class="empty">Select an item (▸) to see its full stats here.</div>';
+    if (!PL || PL.state !== 'ok' || !kind) return '<div class="empty">Click a row to see its full stats here.</div>';
     const slots = kind === 'Gun' ? PL.spots || [] : (PL.components || []).filter(c => c.type === kind), by = new Map();
     for (const sp of slots) { const it = catItem(pick(sp) || sp.stock); if (!it) continue; const g = by.get(it.class_name) || by.set(it.class_name, {it, n: 0}).get(it.class_name); g.n++; }
     return `<h3>Fitted on ${esc(PL.name || 'your ship')}</h3>` + ([...by.values()].map(g => `<div class="fitted"><b>${g.n}× ${esc(g.it.name)}</b><small>S${g.it.size}${shHead(kind, g.it) ? ' · ' + shHead(kind, g.it) : ''}</small></div>${shDetail(kind, g.it, g.it.name)}`).join('') || '<div class="empty">Nothing of this type is fitted.</div>');
@@ -989,7 +1049,15 @@ function renderShops() {
     const c = (l, k, u = '') => it[k] != null ? `<div class="tile cy pt"><b>${num(it[k])}${u}</b><small>${l}</small>${eq && eq[k] != null ? dl(it[k], eq[k] || 0) : ''}</div>` : '';
     return `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('fire rate', 'rpm', ' rpm')}${c('range', 'range', ' m')}${c('proj. speed', 'speed', ' m/s')}${c('ammo', 'ammo')}</div><div class="cdet"><div><span>Maker</span><b>${esc(it.maker || '')}</b></div><div><span>Damage</span><b>${esc((it.dmg_types || []).map(x => DMGN[x] || x).join(', '))}</b></div></div>${cmp}`;
   };
-  const shopTable = (its, k, hasSell) => `<table class="shtab"><tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>${rowsFor(its, shKind(k), hasSell)}</table>`;
+  TKEYS = [];
+  const fitMini = name => {
+    const f = fitFor(name), it = f ? f.it : itemByName(name), sl = f ? f.slots : slotsOfKind(it); if (!it || !sl.length) return '';
+    const done = f && f.slots.some(sp => pick(sp) === it.class_name), stock = f && f.slots.some(sp => sp.stock === it.class_name);
+    return (f ? `<span class="fit${done ? ' done' : ''}">${stock ? 'stock' : done ? 'planned' : 'fits'}</span>` : '') + (stock ? '' : `<button class="plan" onclick="compareShop('${it.class_name}')" title="compare with what is equipped">⇄</button>`) + (f && !done && !stock ? `<button class="plan" onclick="planItem('${it.class_name}')" title="add to plan">＋</button>` : '');
+  };
+  const hooks = {rail: '', kind: null, detail: (k, it, nm) => shDetail(k, it, nm), fit: fitMini, vs: vsFitted};
+  const smart = (its, k, hasSell, tkey) => { const out = smartTable(its, k, hasSell, tkey, hooks); if (hooks.rail) rail = hooks.rail; railKind = railKind || hooks.kind; return out; };
+  const shopTable = (its, k, hasSell, tkey = k) => L2 ? smart(its, k, hasSell, tkey) : `<table class="shtab"><tr><th>item</th><th class="p" title="UEX 'buy' price: what the terminal sells it for">price aUEC</th>${hasSell ? `<th class="p" title="UEX 'sell' price: what the terminal pays you">sell aUEC</th>` : ''}</tr>${rowsFor(its, shKind(k), hasSell)}</table>`;
   const prices = its => { const lo = Math.min(...its.map(i => i.buy || Infinity)), hi = Math.max(...its.map(i => i.buy || 0)); return isFinite(lo) && hi ? (lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi)) + ' aUEC' : ''; };
   const data = d.shops.map(sh => {
     const items = sh.items.filter(i => !q || (i.name + ' ' + i.cat).toLowerCase().includes(q));
@@ -1001,7 +1069,7 @@ function renderShops() {
   }).filter(Boolean);
   let list = '';
   if (q) {
-    list = data.map(x => `<h3 class="pgh">${HUD.icon(shIcon(x.top))}${esc(x.sh.name)}<small>${x.items.length} match${x.items.length === 1 ? '' : 'es'}</small></h3>` + [...x.groups].map(([k, its]) => `<div class="catlbl">${esc(k)}</div>${shopTable(its, k, x.hasSell)}`).join('')).join('');
+    list = data.map(x => `<h3 class="pgh">${HUD.icon(shIcon(x.top))}${esc(x.sh.name)}<small>${x.items.length} match${x.items.length === 1 ? '' : 'es'}</small></h3>` + [...x.groups].map(([k, its]) => `<div class="catlbl">${esc(k)}</div>${shopTable(its, k, x.hasSell, x.sh.id + '|' + k)}`).join('')).join('');
   } else if (data.length) {
     let sel = data.find(x => String(x.sh.id) === String(SHSHOP)) || (data.length === 1 ? data[0] : null);
     list = `<div class="tiles shoptiles">${data.map(x => `<button class="tile stile2 cy${sel && String(sel.sh.id) === String(x.sh.id) ? ' sel' : ''}" onclick="shPickShop('${x.sh.id}')">${HUD.icon(shIcon(x.top))}<b>${esc(x.sh.name)}</b><small>${x.items.length} items</small></button>`).join('')}</div>`;
