@@ -503,7 +503,9 @@ class WikiCache:
         dm, sm = ar.get("damage_multipliers") or {}, ar.get("signal_multipliers") or {}
         sr = dig(d, "shield", "resistance") or {}
         keys = ("physical", "energy", "distortion", "thermal", "biochemical", "stun")
+        df = ar.get("deflection") or {}
         return {"armor_hp": ar.get("health"), "hull_hp": d.get("health"),
+                "deflect": {k: df.get(k) for k in ("physical", "energy") if df.get(k)},
                 "takes": {k: dm.get(k) for k in keys if dm.get(k) is not None},
                 "signal": {"ir": sm.get("infrared"), "em": sm.get("electromagnetic"), "cs": sm.get("cross_section")},
                 "shield_blocks": {k: [sr[k].get("minimum"), sr[k].get("maximum")] for k in keys if isinstance(sr.get(k), dict)}}
