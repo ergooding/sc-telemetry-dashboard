@@ -98,6 +98,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 <nav id="tabs"></nav>
 <div id="ctxtoast"></div>
 <div id="cmpm" class="cmpm" onclick="if(event.target===this)closeCompare()"><div class="cmpbox"><button class="x" onclick="closeCompare()" title="close (Esc)">×</button><h3 id="cmpt">Compare</h3><div id="cmpbody"></div></div></div>
+<div id="pickm" class="cmpm" onclick="if(event.target===this)closePick()"><div class="cmpbox ppbox"><button class="x" onclick="closePick()" title="close (Esc)">×</button><h3 id="ppt"></h3><div class="ppbar"><input type="text" id="ppq" placeholder="search: name, maker, type, class, grade or size — e.g. laser repeater, stealth, grade a, s2" oninput="ppSet('q',this.value)"><div id="ppf"></div></div><div id="ppk"></div><div class="ppgrid"><div id="ppl"></div><aside id="ppd"></aside></div></div></div>
 <div id="wtip"></div>
 </div>
 
@@ -1205,7 +1206,6 @@ function compTotals(useStock) {
 const tidy = t => String(t || '').replace(/^port_?Name/i, '').replace(/^hardpoint_?/i, '').replace(/_/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/\s+/g, ' ').trim();
 function pick(spot) { return PICKS[spot.port_id] || spot.stock; }
 function setPick(id, cls) { if (cls) PICKS[id] = cls; else delete PICKS[id]; renderPlanner(); }
-function setAll(grp, sz, cls) { PL.spots.filter(sp => sp.editable && sp.max === sz && sp.min <= sz && (!grp || true)).forEach(sp => { if (cls) PICKS[sp.port_id] = cls; else delete PICKS[sp.port_id]; }); renderPlanner(); }
 function totals(useStock) {
   const t = {dps: 0, sus: 0, alpha: 0, n: 0, unknown: 0, cost: 0};
   for (const sp of PL.spots) { if (isDis(sp.port_id)) continue; const it = catItem(useStock ? sp.stock : pick(sp)); if (!it) { t.unknown++; continue; } t.n++; t.dps += it.dps || 0; t.sus += it.sustained || 0; t.alpha += it.alpha || 0; if (!useStock && PICKS[sp.port_id] && PICKS[sp.port_id] !== sp.stock) t.cost += it.price || 0; }
@@ -1233,7 +1233,7 @@ async function loadOffers(names) {
 }
 const offersOf = n => OFFERS[(n || '').toLowerCase()];
 const jsq = v => esc(JSON.stringify(v)).replace(/'/g, '&#39;');
-function goShop(place, item) { SHPLACE = place; SHQ = (item || '').toLowerCase(); SHSHOP = ''; SHCAT = ''; SHKEY = ''; const i = $('shq'); if (i) i.value = item || ''; selectTab('shops'); pollShops(); }
+function goShop(place, item) { closePick(); SHPLACE = place; SHQ = (item || '').toLowerCase(); SHSHOP = ''; SHCAT = ''; SHKEY = ''; const i = $('shq'); if (i) i.value = item || ''; selectTab('shops'); pollShops(); }
 const offerRow = (o, item) => `<div class="offer"><b>${num(o.buy)}</b><small> aUEC</small><span>${esc(o.place)}<small> · ${esc(o.system)}${o.body ? ' · ' + esc(o.body) : ''} · ${esc(o.shop)}</small></span><button onclick="goShop(${jsq(o.place)},${jsq(item)})">show in Shops</button></div>`;
 function offersHtml(it) {
   if (!it) return '';
@@ -1368,21 +1368,97 @@ function drawCompare() {
   $('cmpm').classList.add('on');
 }
 function closeCompare() { $('cmpm').classList.remove('on'); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCompare(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCompare(); closePick(); } });
 function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
 const pst = (ic, label, val, d, tip) => `<div class="tile cy pt"${tip ? ` data-tip="${tip}"` : ''}>${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
-function slotSel(sp, isComp, kind) {
-  const cls = pick(sp);
+function slotSel(sp) {
   if (!sp.editable) return `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed, cannot be changed)</small></span>`;
-  if (!isComp) {
-    const opts = [].concat(...PL.sizes.filter(z => z >= (sp.min || 0) && z <= (sp.max || 99)).map(z => ((WCAT[z] || {}).items || []))).sort((a, b) => (b.dps || 0) - (a.dps || 0));
-    return `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size}${o.grade ? ' ' + o.grade : ''} · ${num(o.dps)} dps</option>`).join('') || `<option>${esc(sp.stock_name || sp.stock || '—')}</option>`}</select>`;
+  const it = catItem(pick(sp)), chg = pick(sp) !== sp.stock;
+  return `<button class="ppopen${chg ? ' chg' : ''}" onclick="event.stopPropagation();openPick('${sp.port_id}')" title="search and compare every part that fits this slot"><b>${esc(it ? it.name : sp.stock_name || sp.stock || 'empty')}</b><small>${it ? 'S' + it.size + (it.grade ? ' ' + esc(it.grade) : '') : ''}</small><em>change</em></button>`;
+}
+// ===== part picker: search every part that fits, see what changes, then fit it =====
+let PP = null;
+const PPKINDS = [['Gun', 'Guns', 'cannon'], ...Object.keys(CKIND).map(k => [k, CKIND[k].label, KICON[k]])];
+const PPLOW = new Set(['delay', 'spool', 'cooldown', 'power', 'em', 'price']);   // lower is better
+const ppSlots = kind => !PL || PL.state !== 'ok' ? [] : (kind === 'Gun' ? PL.spots : (PL.components || []).filter(c => c.type === kind)).filter(sp => sp.editable);
+const ppFits = (sp, it) => it.size >= sp.min && it.size <= sp.max;
+const ppSlot = () => ppSlots(PP.kind).find(sp => sp.port_id === PP.port);
+function openPick(port, bulk = 0) {
+  const sp = port && PL.spots.concat(PL.components || []).find(x => x.port_id === port), kind = sp ? (sp.type && CKIND[sp.type] ? sp.type : 'Gun') : (PPKINDS.find(([k]) => ppSlots(k).length) || ['Gun'])[0];
+  const slot = sp || ppSlots(kind)[0]; if (!slot) return ctxToast('This ship has no parts that can be changed');
+  PP = {kind, port: slot.port_id, q: '', f: {}, sort: '', dir: -1, sel: '', bulk: !!bulk};
+  if (sp) PP.f = ppType(slot);
+  $('ppq').value = ''; $('pickm').classList.add('on'); drawPick(); $('ppq').focus();
+}
+// a gun slot starts with guns of the type it holds now (laser cannon for laser cannon); one click shows the rest
+const ppType = sp => { const it = sp && PP.kind === 'Gun' ? catItem(pick(sp)) : null; return it && it.kind ? {type: it.kind} : {}; };
+function closePick() { PP = null; $('pickm').classList.remove('on'); }
+function ppSet(k, v) { PP[k] = v; if (k === 'q') PP.sel = ''; drawPick(); }
+function ppFilter(id, v) { PP.f[id] = v; PP.sel = ''; drawPick(); }
+function ppSort(id) { if (PP.sort === id) PP.dir = -PP.dir; else { PP.sort = id; PP.dir = PPLOW.has(id) || ['name', 'class', 'grade', 'type'].includes(id) ? 1 : -1; } drawPick(); }
+function ppKind(k) { const sl = ppSlots(k)[0]; if (!sl) return; Object.assign(PP, {kind: k, port: sl.port_id, f: {}, sort: '', sel: '', bulk: false}); drawPick(); }
+function ppGo(port) { const held = PP.f.type && PP.f.type === ppType(ppSlot()).type; PP.port = port; PP.bulk = false; PP.sel = ''; if (held) PP.f = {...PP.f, ...ppType(ppSlot())}; drawPick(); }
+// every word typed must start a word of the part's description
+function ppHay(kind, it) {
+  if (it._hay) return it._hay;
+  const t = [it.name, it.maker, it.class, 'grade ' + (it.grade || ''), 's' + it.size, 'size ' + it.size, kind === 'Gun' ? 'gun weapon ' + (it.kind || '') + ' ' + (it.dmg_types || []).join(' ') : CKIND[kind].label + ' ' + kind.replace(/([a-z])([A-Z])/g, '$1 $2')].join(' ');
+  return it._hay = t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+const ppMatch = (kind, it, words) => { const h = ppHay(kind, it); return words.every(w => h.some(x => x.startsWith(w))); };
+function ppPool(kind, sp) {
+  const src = kind === 'Gun' ? Object.values(WCAT) : Object.keys(CCAT).filter(k => k.startsWith(kind + ':')).map(k => CCAT[k]), slots = sp ? [sp] : ppSlots(kind), by = new Map();
+  const keep = new Set(slots.flatMap(x => [x.stock, pick(x)]));
+  for (const it of src.flatMap(c => (c && c.items) || [])) {
+    if (!it.name || !slots.some(x => ppFits(x, it))) continue;
+    const old = by.get(it.name); if (!old || (!keep.has(old.class_name) && (keep.has(it.class_name) || (it.base && !old.base)))) by.set(it.name, it);
   }
-  const K = CKIND[kind];
-  const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (sp.min || 0) && +k.split(':')[1] <= (sp.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
-  return `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(sp.stock_name || '—')}</option>`}</select>`;
+  return [...by.values()];
+}
+function ppTargets(it) { const cur = ppSlot(); return ppSlots(PP.kind).filter(sp => sp.max === cur.max && ppFits(sp, it)); }
+function ppFit(cls, all) {
+  const it = catItem(cls), to = all ? ppTargets(it) : [ppSlot()];
+  for (const sp of to) if (cls === sp.stock) delete PICKS[sp.port_id]; else PICKS[sp.port_id] = cls;
+  ctxToast(`Planned ${it.name} in ${to.length > 1 ? to.length + ' slots' : tidy(to[0].label)}`); closePick(); renderPlanner(); renderShops();
+}
+// what the whole ship gains or loses if this part goes in
+function ppEffect(it) {
+  const before = {...totals(false), c: compTotals(false)}, keep = PICKS; PICKS = {...PICKS};
+  for (const sp of PP.bulk ? ppTargets(it) : [ppSlot()]) PICKS[sp.port_id] = it.class_name;
+  const after = {...totals(false), c: compTotals(false)}; PICKS = keep;
+  const row = (l, a, b, low = false, f = num) => Math.abs(b - a) < .005 ? '' : `<div><span>${l}</span><b>${f(a)} → ${f(b)}</b><em class="${(b > a) !== low ? 'good' : 'badc'}">${b > a ? '+' : '−'}${f(Math.abs(b - a))}</em></div>`;
+  const rows = row('Burst DPS', before.dps, after.dps) + row('Sustained DPS', before.sus, after.sus) + row('Alpha / volley', before.alpha, after.alpha) + row('Shield HP', before.c.hp, after.c.hp) + row('Shield regen /s', before.c.regen, after.c.regen)
+    + row('Power generated', before.c.gen, after.c.gen) + row('Power drawn', before.c.draw, after.c.draw, true) + row('Cooling', before.c.cool, after.c.cool) + row('Quantum speed Mm/s', before.c.speed, after.c.speed, false, f1);
+  const over = after.c.gen && after.c.draw > after.c.gen ? `<p class="gline badc">These parts would draw ${num(after.c.draw)} power segments and the ship generates ${num(after.c.gen)}.</p>` : '';
+  return `<h4>Your whole ship</h4><div class="ppfx">${rows || '<div><span>No change to the totals</span></div>'}</div>${over}`;
+}
+function drawPick() {
+  if (!PP) return; const sp = ppSlot(); if (!sp) return closePick();
+  const kind = PP.kind, words = PP.q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), cur = catItem(pick(sp)), sz = sp.min === sp.max ? sp.max : sp.min + '–' + sp.max;
+  const same = ppSlots(kind).filter(x => x.max === sp.max).length;
+  $('ppt').innerHTML = `Choose a part for <select onchange="ppGo(this.value)">${ppSlots(kind).map(x => `<option value="${x.port_id}" ${x === sp ? 'selected' : ''}>${esc(tidy(x.label))} · S${x.min === x.max ? x.max : x.min + '–' + x.max} · ${esc((catItem(pick(x)) || {name: x.stock_name || '—'}).name)}</option>`).join('')}</select>`;
+  // one tab per kind of part, counting what the search finds in each
+  $('ppk').innerHTML = PPKINDS.filter(([k]) => ppSlots(k).length).map(([k, l, ic]) => { const n = ppPool(k, k === kind ? sp : null).filter(it => ppMatch(k, it, words)).length; return `<button class="${k === kind ? 'on' : ''}${n ? '' : ' nil'}" onclick="ppKind('${k}')">${HUD.icon(ic)}${esc(l)}<small>${n}</small></button>`; }).join('');
+  const all = ppPool(kind, sp).map(it => ({i: {name: it.name, buy: it.price}, it})), cols = shCols(kind, null, false), bal = balance();
+  $('ppf').innerHTML = (PP.f.type ? `<button class="on" title="show every type of gun that fits" onclick="ppFilter('type','')">only ${esc(PP.f.type)}s ×</button>` : kind === 'Gun' && cur && cur.kind ? `<button title="same type as the gun fitted now" onclick="ppFilter('type',${jsq(cur.kind)})">only ${esc(cur.kind)}s</button>` : '') + cols.filter(c => c.filter).map(c => { const v = [...new Set(all.map(c.get).filter(x => x != null && x !== ''))].sort((a, b) => a > b ? 1 : -1); return v.length > 1 ? `<label>${c.label}<select onchange="ppFilter('${c.id}',this.value)"><option value="">all</option>${v.map(x => `<option value="${esc(x)}" ${String(PP.f[c.id]) === String(x) ? 'selected' : ''}>${c.id === 'size' ? 'S' : ''}${esc(x)}</option>`).join('')}</select></label>` : ''; }).join('')
+    + `<button class="${PP.f.sold ? 'on' : ''}" title="hide parts with no shop price (loot or crafting only)" onclick="ppFilter('sold',${PP.f.sold ? "''" : 1})">sold in shops</button>` + (bal != null ? `<button class="${PP.f.afford ? 'on' : ''}" title="hide what costs more than your balance" onclick="ppFilter('afford',${PP.f.afford ? "''" : 1})">can afford</button>` : '');
+  let view = all.filter(r => ppMatch(kind, r.it, words) && cols.every(c => !c.filter || !PP.f[c.id] || String(c.get(r)) === String(PP.f[c.id])) && (!(PP.f.sold || PP.f.afford) || r.it.price) && (!PP.f.afford || bal == null || r.it.price <= bal));
+  const more = PP.f.type ? all.filter(r => ppMatch(kind, r.it, words) && r.it.kind !== PP.f.type).length : 0;
+  const sid = PP.sort || (kind === 'Gun' ? 'dps' : CKIND[kind].cols[0][0]), sc = cols.find(c => c.id === sid), val = sc ? sc.get : r => r.it.name.toLowerCase();
+  view.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return (x == null) - (y == null) || a.it.name.localeCompare(b.it.name); return (x > y ? 1 : x < y ? -1 : 0) * PP.dir || a.it.name.localeCompare(b.it.name); });
+  const base = cur && {i: {name: cur.name, buy: cur.price}, it: cur}, sel = (view.find(r => r.it.class_name === PP.sel) || view.find(r => cur && r.it.class_name === cur.class_name) || view[0] || {}).it;
+  const cell = (c, r) => { const v = c.get(r), b = base && c.get(base), d = typeof v === 'number' && typeof b === 'number' && c.id !== 'size' ? v - b : 0; return `<td class="p">${c.fmt(v, r)}${Math.abs(d) > .005 ? `<i class="${(d > 0) !== PPLOW.has(c.id) ? 'good' : 'badc'}">${d > 0 ? '+' : '−'}${Math.abs(d) < 10 && d % 1 ? Math.abs(d).toFixed(1) : num(Math.abs(d))}</i>` : ''}</td>`; };
+  const th = (id, l, cls) => `<th class="s ${cls}${sid === id ? ' on' : ''}" onclick="ppSort('${id}')">${l}${sid === id ? (PP.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
+  const box = $('ppl'), top = box.scrollTop;
+  box.innerHTML = `<table class="shtab smart"><thead><tr>${th('name', 'part', 'nm')}${cols.map(c => th(c.id, c.label, 'p')).join('')}</tr></thead><tbody>${view.map(r => `<tr class="${sel === r.it ? 'on' : ''}" onclick="ppSet('sel','${r.it.class_name}')" ondblclick="ppFit('${r.it.class_name}',${PP.bulk})"><td class="nm">${esc(r.it.name)}${cur && r.it.class_name === cur.class_name ? '<span class="fit done">fitted now</span>' : ''}${r.it.class_name === sp.stock ? '<span class="fit">stock</span>' : ''}<small>${esc(/^unknown/i.test(r.it.maker || '') ? '' : r.it.maker || '')}</small></td>${cols.map(c => cell(c, r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="dim">Nothing that fits this slot matches. Counts above show other kinds of part that do.</td></tr>`}</tbody></table>${more ? `<button class="ppmore" onclick="ppFilter('type','')">show ${more} more of other types${words.length ? ' that match' : ''}</button>` : ''}`;
+  box.scrollTop = top;
+  if (!sel) { $('ppd').innerHTML = ''; return; }
+  const isCur = cur && sel.class_name === cur.class_name, vs = isCur ? catItem(sp.stock) : cur, tg = ppTargets(sel);
+  const fact = [sel.maker && !/^unknown/i.test(sel.maker) ? sel.maker : '', sel.kind && kind === 'Gun' ? sel.kind : '', (sel.dmg_types || []).map(x => DMGN[x] || x).join(' + ') + ((sel.dmg_types || []).length ? ' damage' : ''), sel.mass ? num(sel.mass) + ' kg' : '', sel.em ? 'EM ' + num(sel.em) : '', sel.ir ? 'IR ' + num(sel.ir) : ''].filter(Boolean).join(' · ');
+  $('ppd').innerHTML = `<div class="ppact">${isCur && !PP.bulk ? '<span class="dim">This part is fitted now</span>' : `<button class="go" onclick="ppFit('${sel.class_name}',${PP.bulk})">${PP.bulk ? `Fit in all ${tg.length} S${sp.max} slots` : 'Fit in this slot'}</button>`}${!PP.bulk && same > 1 && tg.length > 1 ? `<button onclick="ppFit('${sel.class_name}',true)">fit in all ${tg.length} S${sp.max} slots</button>` : ''}</div>
+    <p class="gline">${esc(fact)}</p>${vs ? HUD.compare(sel, vs, {icon: KICON[sel.kind] || weaponInfo(sel.class_name).type, aTag: 'THIS PART', bTag: isCur ? 'STOCK' : 'FITTED NOW', note: sel.size !== vs.size ? 'different sizes' : ''}) : '<div class="empty">No data for the part fitted now, so nothing to compare with.</div>'}
+    ${isCur && !PP.bulk ? '' : ppEffect(sel)}${offersHtml(sel)}`;
 }
 // ===== live component status in the Icon view: what the telemetry can say about each part =====
 let LIVEST = {};
@@ -1438,7 +1514,7 @@ function slotDetail(sp, isComp, kind) {
     body = `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('range', 'range', ' m')}${c('price', 'price')}</div>`;
   }
   return `<div class="pdet"><div class="pstat" data-stat="${sp.port_id}"></div><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
-    <div class="psel"><label class="incl"><input type="checkbox" ${isDis(sp.port_id) ? '' : 'checked'} onchange="setDis(['${sp.port_id}'],!this.checked)"> count in totals</label>${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button><button class="cmpbtn" onclick="openCompare('${sp.stock}','${cls}',${jsq(tidy(sp.label))})">⇄ compare with stock</button>` : ''}</div>${body}${offersHtml(it)}</div>`;
+    <div class="psel"><label class="incl"><input type="checkbox" ${isDis(sp.port_id) ? '' : 'checked'} onchange="setDis(['${sp.port_id}'],!this.checked)"> count in totals</label>${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button><button class="cmpbtn" onclick="CMP={cand:'${cls}',base:'${sp.stock}',port:'${sp.port_id}'};drawCompare()">⇄ compare with stock</button>` : ''}</div>${body}${offersHtml(it)}</div>`;
 }
 function renderPlannerIcons(mode) {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
@@ -1524,7 +1600,7 @@ function renderPlannerIcons(mode) {
       : shoppingList() + (PL.armor ? `<h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures</h3><p class="gline">Stock figures · % is damage the armour stops</p>${HUD.armorTiles(PL.armor)}` : '') + '<p class="gline">Click a part to see and change it here.</p>';
   }
   const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
-  const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} guns <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
+  const bulk = sizes.map(z => { const f = PL.spots.find(x => x.editable && x.max === z), n = PL.spots.filter(x => x.editable && x.max === z).length; return n > 1 ? `<button onclick="openPick('${f.port_id}',1)">change all ${n} S${z} guns</button>` : ''; }).join('');
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
   el.innerHTML = head +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
@@ -1548,17 +1624,13 @@ function renderPlannerTable(asString) {
   for (const sp of PL.spots) {
     if (sp.group !== lastGroup) { lastGroup = sp.group; body += `<tr class="pgrp"><td colspan="8">${esc(tidy(sp.group))}</td></tr>`; }
     const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock);
-    let sel = '';
-    if (sp.editable) {
-      const opts = [].concat(...PL.sizes.filter(z => z >= (sp.min || 0) && z <= (sp.max || 99)).map(z => ((WCAT[z] || {}).items || []))).sort((a, b) => (b.dps || 0) - (a.dps || 0));
-      sel = `<select onchange="setPick('${sp.port_id}',this.value===('${sp.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === sp.stock ? '★ ' : ''}${esc(o.name)} · S${o.size}${o.grade ? ' ' + o.grade : ''} · ${num(o.dps)} dps</option>`).join('') || `<option>${esc(sp.stock_name || sp.stock || '—')}</option>`}</select>`;
-    } else sel = `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed)</small></span>`;
+    const sel = slotSel(sp);
     const changed = cls !== sp.stock;
     body += `<tr class="${changed ? 'chg' : ''}${L2 && PSEL === sp.port_id ? ' on' : ''}"><td${L2 ? ` class="pick" onclick="pSel('${sp.port_id}')" title="show in the side panel"` : ''}>${esc(tidy(sp.label))}${sp.mount ? `<small> ${esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2'))}</small>` : ''}</td><td>S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}</td><td class="sel">${sel}</td>
       <td class="p">${it ? num(it.dps) : '—'}${st && it && changed ? ' ' + delta(it.dps || 0, st.dps || 0) : ''}</td><td class="p">${it ? num(it.sustained) : '—'}</td><td class="p">${it ? num(it.alpha) : '—'}</td><td class="p">${it && it.range ? num(it.range) + ' m' : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>`;
   }
   const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
-  const bulk = sizes.map(z => { const opts = ((WCAT[z] || {}).items || []).slice().sort((a, b) => (b.dps || 0) - (a.dps || 0)); return opts.length ? `<label class="bulk">All S${z} <select onchange="if(this.value)setAll(null,${z},this.value);this.value=''"><option value="">set…</option>${opts.map(o => `<option value="${o.class_name}">${esc(o.name)} · ${num(o.dps)} dps</option>`).join('')}</select></label>` : ''; }).join('');
+  const bulk = sizes.map(z => { const f = PL.spots.find(x => x.editable && x.max === z), n = PL.spots.filter(x => x.editable && x.max === z).length; return n > 1 ? `<button onclick="openPick('${f.port_id}',1)">change all ${n} S${z} guns</button>` : ''; }).join('');
   const tot = `<div class="totals"><div><span>BURST DPS</span><b>${num(curT.dps)}</b> ${delta(curT.dps, stockT.dps)}</div><div><span>SUSTAINED (60 s)</span><b>${num(curT.sus)}</b> ${delta(curT.sus, stockT.sus)}</div><div><span>ALPHA / VOLLEY</span><b>${num(curT.alpha)}</b> ${delta(curT.alpha, stockT.alpha)}</div><div><span>EST. COST OF CHANGES</span><b>${curT.cost + cC.cost ? num(curT.cost + cC.cost) + ' aUEC' : '—'}</b></div></div>`;
   const chip = (l, v, sv, fmt = num, inv = false) => `<div><span>${l}</span><b>${fmt(v)}</b> ${Math.abs(v - sv) > 0.005 ? `<span class="${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</span>` : ''}</div>`;
   const hasC = (PL.components || []).length;
@@ -1569,11 +1641,7 @@ function renderPlannerTable(asString) {
     const K = CKIND[kind];
     ctab += `<table class="shtab plan"><tr class="pgrp"><td colspan="${K.cols.length + 6}">${K.label}</td></tr><tr><th></th><th>slot</th><th>size</th><th>component</th>${K.cols.map(c => `<th class="p">${c[1]}</th>`).join('')}<th class="p">power</th><th class="p">price</th></tr>` + rows.map(c => {
       const cls = pick(c), it = catItem(cls), st = catItem(c.stock), chg = cls !== c.stock;
-      let sel;
-      if (c.editable) {
-        const opts = [].concat(...Object.keys(CCAT).filter(k => k.startsWith(kind + ':') && +k.split(':')[1] >= (c.min || 0) && +k.split(':')[1] <= (c.max || 99)).map(k => CCAT[k].items || [])).sort((a, b) => ckey(b, kind) - ckey(a, kind));
-        sel = `<select onchange="setPick('${c.port_id}',this.value===('${c.stock}')?'':this.value)">${opts.map(o => `<option value="${o.class_name}" ${o.class_name === cls ? 'selected' : ''}>${o.class_name === c.stock ? '★ ' : ''}${esc(o.name)} · S${o.size} · ${o.class ? o.class + ' ' : ''}${o.grade || ''} · ${K.cols[0][2](o.s[K.cols[0][0]])}</option>`).join('') || `<option>${esc(c.stock_name || '—')}</option>`}</select>`;
-      } else sel = `<span class="dim">${esc(c.stock_name || c.stock || '—')} <small>(fixed)</small></span>`;
+      const sel = slotSel(c);
       const open = L2 ? PSEL === c.port_id : CEXP.has(c.port_id);
       return `<tr class="${chg ? 'chg' : ''}"><td class="tg"><button class="xb" title="${open ? 'hide' : 'show'} full stats" onclick="${L2 ? 'pSel' : 'cToggle'}('${c.port_id}')">${open ? '▾' : '▸'}</button></td><td>${esc(tidy(c.label))}</td><td>S${c.min === c.max ? c.max : c.min + '–' + c.max}</td><td class="sel">${sel}<div class="cb">${cbadge(it)}</div></td>${K.cols.map(col => { const v = it && it.s ? it.s[col[0]] : null; const sv = st && st.s ? st.s[col[0]] : null; return `<td class="p">${v == null ? '—' : col[2](v)}${chg && v != null && sv != null && col === K.cols[0] && Math.abs(v - sv) > 0.005 ? ' ' + delta(v, sv) : ''}</td>`; }).join('')}<td class="p">${it && it.power ? num(it.power) : '—'}</td><td class="p">${it && it.price ? num(it.price) : '—'}</td></tr>` + (open ? `<tr class="cx"><td></td><td colspan="${K.cols.length + 5}">${cdetail(it, chg ? st : null)}</td></tr>` : '');
     }).join('') + '</table>';
@@ -1595,6 +1663,8 @@ function setHView(v) { HVIEW = v; store.set('hview', v); renderPlanner(); }
 function renderPlanner() {
   if (L2 && HVIEW === 'summary') HVIEW = 'icons';
   $('hview').innerHTML = HVIEWS.filter(v => !L2 || v[0] !== 'summary').map(v => L2 && v[0] === 'icons' ? ['icons', 'Overview', v[2]] : v).map(([k, l, ic]) => `<button class="${HVIEW === k ? 'on' : ''}" onclick="setHView('${k}')">${HUD.icon(ic)}${l}</button>`).join('');
+  if (PL && PL.state === 'ok') $('hview').insertAdjacentHTML('beforeend', `<button class="ppfind" onclick="openPick('')">${HUD.icon('magnify')}Find a part</button>`);
+  drawPick();
   $('c-hangar').style.display = HVIEW === 'summary' || L2 ? '' : 'none';
   if (HVIEW === 'table' && !L2) { renderPlannerTable(); const h = $('c-planner').querySelector('h2'); if (h && disCount()) h.insertAdjacentHTML('afterend', `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of the totals (set in Icon view)</div>`); } else renderPlannerIcons(HVIEW);
 }
