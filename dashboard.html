@@ -470,7 +470,8 @@ function render() {
   const hc = {act: actFor, g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract, SESX: {ses: SES, hits: SES.hits, eta: SX.eta, mins, hitRecent: SX.t && SES.lastHit && SX.t - SES.lastHit < 30000}};
   const nm = g('vehicle.state.name');
   const mpill = inVeh ? `<span class="mpill" title="Auto switches to Combat when you take a hit, shields drop fast, you use countermeasures or get a missile warning, and back after 45 s of quiet. A manual pick holds until your context changes.">${['auto', 'flight', 'combat'].map(m => `<button class="${MODEPREF === m ? 'on' : ''}" onclick="setMode('${m}')">${m}${m === 'auto' && MODEPREF === 'auto' ? ' · ' + SX.eff : ''}</button>`).join('')}</span>` : '';
-  card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : '') + mpill, HUD.ship(hc));
+  const squeeze = L2 && SX.eff !== 'combat';   // combat hides the quantum strip, so keep the quantum tile there
+  card('c-ship', 'Ship status' + (nm ? ' · ' + esc(nm) : '') + mpill, HUD.ship({...hc, compact: squeeze, stripAct: L2, noContract: L2 && g('actor.state.tracked_contract.revision') == null}));
   const PWR = HUD.power(hc);
 
   // ---- IFCS
@@ -480,11 +481,11 @@ function render() {
     const sets = [['ifcs_coupled', 'Coupled'], ['ifcs_esp', 'ESP'], ['ifcs_g_safe', 'G-safe'], ['ifcs_cruise_mode', 'Cruise'], ['ifcs_speed_limiter', 'Speed limiter'], ['ifcs_proximity_assist', 'Prox assist'], ['ifcs_proximity_assist_landing', 'Prox (landing)'], ['ifcs_stability', 'Stability'], ['ifcs_core', 'IFCS core'], ['ifcs_gravity_compensation', 'Grav comp'], ['ifcs_wind_compensation', 'Wind comp'], ['ifcs_command_behaviour', 'Command']];
     const flags = [['advanced_hud_enabled_scm', 'Adv HUD SCM'], ['advanced_hud_enabled_nav', 'Adv HUD NAV'], ['advanced_hud_labels', 'HUD labels'], ['course_prediction', 'Course pred'], ['flight_light_amplification', 'Light amp'], ['ifcs_spacebreak_enables_boost', 'Spacebrake→boost'], ['ifcs_g_safe_disabled_by_boost', 'Boost kills G-safe']];
     card('c-ifcs', 'Flight control & power',
-      PWR + `<div style="height:10px"></div><div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active'), undefined, actFor(k, !!g(F + k + '.active'))) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
-       <div style="height:8px"></div><div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k), undefined, actFor(k, !!g(F + k)))).join('')}</div>`);
+      (L2 ? '<div class="sect">Power</div>' : '') + PWR + (L2 ? '<div class="sect">Flight assists</div>' : '<div style="height:10px"></div>') + `<div class="pills">${sets.map(([k, l]) => { const en_ = g(F + k + '.enabled'); return en_ == null ? '' : en_ ? pill(l, g(F + k + '.active'), undefined, actFor(k, !!g(F + k + '.active'))) : pill(l + ' N/I', false, 'ni'); }).join('')}</div>
+       ${L2 ? '<div class="sect">HUD &amp; boost</div>' : '<div style="height:8px"></div>'}<div class="pills">${flags.map(([k, l]) => g(F + k) == null ? '' : pill(l, g(F + k), undefined, actFor(k, !!g(F + k)))).join('')}</div>`);
   }
 
-  card('c-locale', 'Local situation', HUD.locale(hc));
+  card('c-locale', 'Local situation', HUD.locale({...hc, bar: L2}));
   card('c-foot', 'Operator status', HUD.onfoot(hc));
   card('c-locale2', 'Local situation', HUD.locale(hc));
 

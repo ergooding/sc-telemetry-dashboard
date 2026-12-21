@@ -166,11 +166,12 @@ const HUD = (() => {
       t.push(tile(sp ? 'warn' : 'cy', `<svg class="ico ${sp ? 'pulse' : ''}" viewBox="0 0 48 48">${ICON[k]()}</svg>`, 'MODE', stripEnum(mm, 'VEHICLE_MASTER_MODE_') + (sp ? ' · spooling' : ''), c.act('mode', /NAV/.test(mm))));
     }
     const q = g(V + 'quantum_travel.state');
-    if (q != null) {
+    if (q != null && !c.compact) {
       const s = stripEnum(q, 'QUANTUM_TRAVEL_STATE_');
       t.push(tile({OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[s] || 'off', svg('qd', {s}), 'QUANTUM', s, c.act('quantum', s)));
     }
     if (c.SESX && c.SESX.ses.fly > 30) { const f = c.SESX.ses.fly, h = Math.floor(f / 3600), m = Math.floor(f % 3600 / 60); t.push(`<div class="tile cy" data-tip="ses" ondblclick="sesReset()">${icon('clock')}<b>SESSION</b><small>${h ? h + 'h' + String(m).padStart(2, '0') : m + 'm'}${c.SESX.ses.hits ? ' · ' + c.SESX.ses.hits + ' hits' : ''}</small></div>`); }
+    if (c.noContract) t.push(tile('off', icon('list'), 'CONTRACT', 'none tracked'));
     return `<div class="tiles">${t.join('')}</div>`;
   }
 
@@ -211,7 +212,7 @@ const HUD = (() => {
         </div>
         ${compass(g(I + 'heading'))}
         <div class="ros"><div class="ro"><span>HDG</span><b>${g(I + 'heading') == null ? '—' : String(Math.round(g(I + 'heading')) % 360).padStart(3, '0') + '°'}</b></div>${ro('ALT', alt == null || alt > 1e6 ? 'SPACE' : num(alt), alt == null || alt > 1e6 ? '' : 'm')}${ro('RADAR', rad == null || rad >= 1e6 ? '—' : num(rad), rad == null || rad >= 1e6 ? '' : 'm')}${ro('VSI', num(vsi, 1), 'm/s')}</div>
-      </div></div><div class="tilerow">${statusTiles(c)}<div class="ctr">${c.contract || ''}</div></div>${qtstrip(c)}`;
+      </div></div><div class="tilerow">${statusTiles(c)}${c.noContract ? '' : `<div class="ctr">${c.contract || ''}</div>`}</div>${qtstrip(c)}`;
   }
 
   /** Quantum strip inside the ship card: drive state, trip progress and the speed curve for the current/last trip. */
@@ -230,7 +231,7 @@ const HUD = (() => {
         <div><span>SPEED ${live ? 'NOW' : 'PEAK'}</span><b>${live ? (T.v != null ? mm(T.v) : '—') : mm(T.vMax)} Mm/s</b></div></div>
         ${prog != null ? `<div class="qt-prog">${bar({v: live ? prog : 1, segs: 40, h: 8, force: live ? 'ok' : 'cy'})}<small>${Math.round((live ? prog : 1) * 100)}% of ${dist(T.total)}</small></div>` : ''}`
       : `<div class="qt-kv"><div><span>DESTINATION</span><b>${esc(dest || 'none set')}</b></div></div>`;
-    return `<div class="qts"><div class="qt-l">${tile(tone, svg('qd', {s: st}), 'QUANTUM', st || '—')}
+    return `<div class="qts${T ? '' : ' idle'}"><div class="qt-l">${tile(tone, svg('qd', {s: st}), 'QUANTUM', st || '—', c.stripAct ? c.act('quantum', st) : '')}
       <div class="qt-g">${arc({v: spool, text: Math.round((spool || 0) * 100), sub: '%', label: 'SPOOL', size: 78, segs: 20, force: 'cy'})}${arc({v: cal, text: Math.round((cal || 0) * 100), sub: '%', label: 'CALIB', size: 78, segs: 20, force: 'cy'})}</div></div>
       <div class="qt-m">${info}</div><div class="qt-c">${qtcurve(T, R, live)}</div></div>`;
   }
@@ -308,6 +309,12 @@ const HUD = (() => {
     const h = g(I + 'heading');
     const hier = []; for (let i = 0; g(L + `hierarchy[${i}].display_name`) != null; i++) hier.push(g(L + `hierarchy[${i}].display_name`));
     const jur = g(L + 'jurisdiction.display_name'), arm = g(L + 'armistice_zone');
+    if (c.bar) {
+      const A = 'actor.state.', seat = g(A + 'seat_name') || '', m = seat.match(/Seat_([A-Za-z]+)/);
+      const chip = (k, v, tip) => v ? `<span class="lchip"${tip ? ` title="${esc(tip)}"` : ''}><i>${k}</i>${v}</span>` : '';
+      const Qs = stripEnum(g(V + 'quantum_travel.state') || '', 'QUANTUM_TRAVEL_STATE_'), to = g(V + 'quantum_travel.destination.display_name');
+      return `<div class="lbar">${chip('at', hier.length ? esc(hier.join(' › ')) : 'unknown')}${chip('law', jur ? esc(jur) : '')}${arm ? '<span class="bdg ok">ARMISTICE</span>' : arm === false ? '<span class="bdg warn">NO ARMISTICE</span>' : ''}${chip('you', esc(c.en(g(A + 'locomotion')).toLowerCase()))}${chip('role', seat ? esc(c.en(g(A + 'crew_role')).toLowerCase()) : '')}${chip('mode', g(A + 'operator_mode') ? esc(c.en(g(A + 'operator_mode')).toLowerCase()) : '')}${chip('seat', seat ? esc(m ? m[1].toLowerCase() : seat.replace(/_\d+$/, '')) : '', seat)}${to && /ALIGNING|TRAVELING|COOLDOWN/.test(Qs) ? chip('to', esc(to)) : ''}</div>`;
+    }
     // compass rose: ring rotates so current heading is at the top
     const cx = 100, cy = 100, r = 74, rot = h == null ? 0 : -h;
     let rose = `<g transform="rotate(${rot.toFixed(1)} ${cx} ${cy})">`;

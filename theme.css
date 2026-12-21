@@ -502,3 +502,9 @@ body.l2all .fmain>*,body.l2all .fside>*{min-width:0}body.l2all .fside *{overflow
 body.l2all #c-ship .tilerow{grid-template-columns:minmax(0,1fr) minmax(170px,19%);gap:8px}
 body.l2all #c-ship .tilerow>.tiles{grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:5px}
 body.l2all .shtab.plan td{padding:2px 8px;white-space:nowrap}body.l2all .shtab.plan td.sel{white-space:normal}body.l2all .pcard .shtab select{max-width:220px}
+
+/* flight: one-line location bar, idle quantum strip stays short, labelled switch groups */
+.lbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.lchip{border:1px solid #0f3140;padding:2px 9px;font-size:12px}.lchip i{font-style:normal;color:var(--dim);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;margin-right:7px}
+body.l2all #c-locale h2{margin-bottom:6px}
+body.l2all .qts.idle{align-items:center}body.l2all .qts.idle .qt-c{display:none}
+body.l2all .sect{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;margin:10px 0 5px}
