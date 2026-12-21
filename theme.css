@@ -362,3 +362,7 @@ body.demo header{border-bottom-color:#7a5510}
 #c-set-demo h2 small{color:var(--dim);letter-spacing:1px;margin-left:6px}
 body.demo .demotog{color:var(--warn)}
 .hero-lamps{margin:8px auto 0;max-width:340px}
+
+/* stat-tile tooltips: breakdown bars */
+#wtip .brks{margin:6px 0}.brk{position:relative;display:grid;grid-template-columns:1fr auto 34px;gap:6px;padding:1px 0;font-size:11px}.brk i{position:absolute;left:0;bottom:0;height:2px;background:var(--acc);opacity:.7}
+.brk b{font-weight:600}.brk em{font-style:normal;text-align:right;color:var(--dim)}

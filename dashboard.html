@@ -946,7 +946,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCompare
 function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
-const pst = (ic, label, val, d) => `<div class="tile cy pt">${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
+const pst = (ic, label, val, d, tip) => `<div class="tile cy pt"${tip ? ` data-tip="${tip}"` : ''}>${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
 function slotSel(sp, isComp, kind) {
   const cls = pick(sp);
   if (!sp.editable) return `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed, cannot be changed)</small></span>`;
@@ -978,14 +978,40 @@ function renderPlannerIcons(mode) {
   if (!PL || PL.state === 'fetching') { el.innerHTML = head + none('Looking up this ship (first time only; then cached)…'); return; }
   if (PL.state !== 'ok') { el.innerHTML = head + none(PL.state === 'missing' ? 'This ship is not in the wiki data.' : 'Wiki lookups are disabled.'); return; }
   const waiting = PL.sizes.filter(sz => !WCAT[sz] || WCAT[sz].state !== 'ok').map(z => 'guns S' + z).concat(compPairs().filter(([k, z]) => !CCAT[k + ':' + z] || CCAT[k + ':' + z].state !== 'ok').map(([k, z]) => CKIND[k].label.toLowerCase() + ' S' + z));
+  PTIPS = {};
   const stockT = totals(true), curT = totals(false), cS = compTotals(true), cC = compTotals(false);
   const observed = (sh && sh.weapons_seen) || [];
   const obsDiff = observed.length && PL.spots.length && observed.slice().sort().join() !== PL.spots.map(x => x.stock).filter(Boolean).sort().join();
   const cost = curT.cost + cC.cost;
   const hasC = (PL.components || []).length;
-  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps))}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus))}${pst('cannon', 'alpha', num(curT.alpha), dl(curT.alpha, stockT.alpha))}` +
-    (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp)) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen)) : ''}${pst('bolt', 'power seg.', num(cC.gen), dl(cC.gen, cS.gen))}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true))}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool))}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1)) : ''}` : '') +
-    pst('cash', 'cost of changes', cost ? num(cost) : '—') + '</div>';
+  // hover context for the summary tiles: what the number means, what it is made of, and how it compares with stock
+  const wItemsNow = () => PL.spots.map(sp => ({sp, it: catItem(pick(sp))})).filter(x => x.it);
+  const cItemsNow = types => (PL.components || []).filter(c => types.includes(c.type)).map(sp => ({sp, it: catItem(pick(sp))})).filter(x => x.it);
+  const brk = (rows, fmt) => {
+    const m = new Map(); for (const r of rows) { if (!r.v) continue; const e = m.get(r.name) || {name: r.name, v: 0, n: 0}; e.v += r.v; e.n++; m.set(r.name, e); }
+    const list = [...m.values()].sort((a, b) => b.v - a.v), tot = list.reduce((a, b) => a + b.v, 0) || 1;
+    return list.map(e => `<div class="brk"><span>${esc(e.name)}${e.n > 1 ? ' ×' + e.n : ''}</span><b>${fmt(e.v)}</b><em>${Math.round(e.v / tot * 100)}%</em><i style="width:${Math.max(2, e.v / tot * 100)}%"></i></div>`).join('');
+  };
+  const statTip = (title, what, rows, cur, stk, fmt = num, extra = '') => {
+    const id = 'p' + Object.keys(PTIPS).length, chg = Math.abs(cur - stk) > 0.005;
+    PTIPS[id] = `<h4>${title}</h4><p>${what}</p>${rows ? `<div class="brks">${rows}</div>` : ''}<dl><dt>Now</dt><dd>${fmt(cur)}</dd><dt>Stock</dt><dd>${fmt(stk)}</dd>${chg ? `<dt>Change</dt><dd>${delta(cur, stk) || dl(cur, stk, fmt)}</dd>` : ''}</dl>${extra}`;
+    return id;
+  };
+  const W = k => wItemsNow().map(x => ({name: x.it.name, v: x.it[k] || 0}));
+  const tDps = statTip('Burst DPS', 'Damage per second with every gun firing flat out, before heat, ammo or capacitor limits. The wiki\'s per-weapon figure, added up. The best case, not what you sustain.', brk(W('dps'), num), curT.dps, stockT.dps);
+  const tSus = statTip('Sustained DPS (60 s)', 'Average damage per second over a minute of continuous fire, once heat, ammo and capacitor limits bite. Closer to a long dogfight than burst DPS.', brk(W('sustained'), num), curT.sus, stockT.sus);
+  const tAlp = statTip('Alpha / volley', 'Damage of one shot from every gun at once. High alpha is good for breaking a shield or a small ship in one pass.', brk(W('alpha'), num), curT.alpha, stockT.alpha);
+  const tCost = statTip('Cost of changes', 'Lowest community-reported price for each part you have swapped from stock (wiki price field). The shopping list on this tab has the cheapest places.', brk(plannedChanges().map(x => ({name: x.it.name, v: x.it.price || 0})), num), cost, 0, num);
+  const cs = (types, k) => brk(cItemsNow(types).map(x => ({name: x.it.name, v: (x.it.s && x.it.s[k]) || 0})), num);
+  const tHp = statTip('Shield HP', 'Total damage the shields can absorb before the hull is hit. More generators add up; the ship\'s shields are shared across faces.', cs(['Shield'], 'hp'), cC.hp, cS.hp);
+  const tRg = statTip('Shield regen / s', 'How fast shields refill once they start recharging (after the down or damage delay).', cs(['Shield'], 'regen'), cC.regen, cS.regen);
+  const tGen = statTip('Power segments', 'Power the plants generate, in segments. Shields, coolers, quantum drive, radar, weapons and thrusters all draw from this pool.', cs(['PowerPlant'], 'segs'), cC.gen, cS.gen);
+  const tDraw = statTip('Power drawn', 'Segments used by the shield, cooler, quantum and radar parts listed here (weapons and thrusters also draw power and are not counted). Compare with the segments generated.', brk(cItemsNow(['Shield', 'Cooler', 'QuantumDrive', 'Radar']).map(x => ({name: x.it.name, v: x.it.power || 0})), num), cC.draw, cS.draw, num, `<p class="gline">Generated ${num(cC.gen)} · drawn ${num(cC.draw)} → ${cC.gen - cC.draw >= 0 ? num(cC.gen - cC.draw) + ' spare' : '<span class="badc">' + num(cC.draw - cC.gen) + ' short</span>'}</p>`);
+  const tCool = statTip('Cooling segments', 'Cooling the coolers provide, in segments. Components make heat as they run; cooling has to keep up or they overheat.', cs(['Cooler'], 'segs'), cC.cool, cS.cool);
+  const tQd = statTip('Quantum speed', 'Top speed of the quantum drive, in million metres per second. Spool-up and cooldown matter too: see the drive\'s own tooltip.', brk(cItemsNow(['QuantumDrive']).map(x => ({name: x.it.name, v: (x.it.s && x.it.s.speed) || 0})), f1), cC.speed, cS.speed, f1);
+  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
+    (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : ''}${pst('bolt', 'power seg.', num(cC.gen), dl(cC.gen, cS.gen), tGen)}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true), tDraw)}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool), tCool)}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : ''}` : '') +
+    pst('cash', 'cost of changes', cost ? num(cost) : '—', '', tCost) + '</div>';
   if (mode === 'summary') {
     const ar = PL.armor || null;
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
@@ -994,13 +1020,12 @@ function renderPlannerIcons(mode) {
       shoppingList() + `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
   }
-  PTIPS = {};
   const tipFor = (sp, isComp, kind) => {
     const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock), chg = cls !== sp.stock, id = 'p' + Object.keys(PTIPS).length;
     const where = `<p class="gline">${esc(tidy(sp.group || kind || ''))} · ${esc(tidy(sp.label))} · S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}${sp.editable ? '' : ' · fixed'}<br>${chg ? 'Planned change from stock: ' + esc(st ? st.name : sp.stock_name || sp.stock) : 'Stock part'}${sp.editable ? ' · click to change' : ''}</p>`;
     if (!it) PTIPS[id] = `<h4>${esc(sp.stock_name || sp.stock || 'Unknown')}</h4><p>No catalogue data yet.</p>${where}`;
     else if (isComp) { const K = CKIND[kind], col = K.cols[0], v = it.s && it.s[col[0]], sv = st && st.s && st.s[col[0]]; PTIPS[id] = `<h4>${esc(it.name)}</h4><div class="tcls">S${it.size} ${cbadge(it)}</div><dl>${(it.details || []).slice(0, 9).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>${chg && v != null && sv != null ? `<p class="gline">vs stock ${esc(col[1])}: ${delta(v, sv) || 'same'}</p>` : ''}${where}`; }
-    else { const info = weaponInfo(cls); info.it = it; info.short = it.name; PTIPS[id] = wtip(cls, info, [], '') + (chg && st ? `<p class="gline">vs stock: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
+    else { const info = weaponInfo(cls); info.it = it; info.short = it.name; const tot = totals(false); const share = (k, t) => t ? Math.round((it[k] || 0) / t * 100) + '%' : '—'; PTIPS[id] = wtip(cls, info, [], '') + `<p class="gline">Share of your totals: ${share('dps', tot.dps)} of burst DPS · ${share('sustained', tot.sus)} of sustained · ${share('alpha', tot.alpha)} of alpha</p>` + (chg && st ? `<p class="gline">vs stock: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
     return id;
   };
   const slotTile = (sp, isComp, kind) => {
