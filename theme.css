@@ -500,8 +500,11 @@ body.l2all #c-weapons [data-tip]{cursor:pointer}
 #c-pin p,#c-pin .gline{margin:6px 0 0}
 /* keep the two columns inside the window, and the ship status tiles on one row */
 body.l2all .fmain>*,body.l2all .fside>*{min-width:0}body.l2all .fside *{overflow-wrap:anywhere}
-body.l2all #c-ship .tilerow{grid-template-columns:minmax(0,1fr) minmax(170px,19%);gap:8px}
-body.l2all #c-ship .tilerow>.tiles{grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:5px}
+/* the contract takes all the width the tiles leave, so it stays as low as they are */
+body.l2all #c-ship .tilerow{display:flex;gap:8px;align-items:stretch}
+body.l2all #c-ship .tilerow>.tiles{display:flex;flex-wrap:wrap;gap:5px;flex:0 1 auto;min-width:0}body.l2all #c-ship .tilerow>.tiles>.tile{width:88px;box-sizing:border-box}
+body.l2all #c-ship .ctr{flex:1 1 240px;min-width:200px;box-sizing:border-box;display:flex;flex-direction:column}body.l2all #c-ship .ctr .cmeta2{margin-top:auto}
+body.l2all #c-ship .ctr h3 .cgiver{letter-spacing:.5px}body.l2all #c-ship .ctr .ctitle,body.l2all #c-ship .ctr .cobj{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}body.l2all #c-ship .ctr .ctitle{flex:none}
 body.l2all .shtab.plan td{padding:2px 8px;white-space:nowrap}body.l2all .shtab.plan td.sel{white-space:normal}body.l2all .pcard .shtab select{max-width:220px}
 
 /* flight: one-line location bar, idle quantum strip stays short, labelled switch groups */

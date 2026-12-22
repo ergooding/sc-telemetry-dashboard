@@ -316,7 +316,7 @@ function qtStep(T, {st, rem, gt, eta, dest}) {
   if (T && !T.ended && !st) { T.away = true; return T; }
   if (st === 'TRAVELING' && rem != null && gt != null) {
     const L = T && T.last, other = L && (rem > L.rem * 1.05 + 1e6 || gt < L.gt - 5000 || (T.away && dest && T.dest && dest !== T.dest));
-    if (!T || T.ended || other) T = {ended: false, t0: gt, total: rem, dest, samples: [], raw: [], vMax: 0, v: null, last: null};
+    if (!T || T.ended || other) T = {prev: !T ? null : T.samples.length < 2 ? T.prev : {...T, ended: true, prev: null}, ended: false, t0: gt, total: rem, dest, samples: [], raw: [], vMax: 0, v: null, last: null};
     T.away = false;
     if (!T.last || gt - T.last.gt >= 400) {
       if (T.last) {
@@ -326,7 +326,9 @@ function qtStep(T, {st, rem, gt, eta, dest}) {
       T.last = {gt, rem};
     }
     T.rem = rem; T.eta = eta; T.elapsed = Math.max(0, (gt - T.t0) / 1000); T.dest = dest || T.dest;
-  } else if (T && !T.ended) { T.ended = true; T.elapsed = T.last ? (T.last.gt - T.t0) / 1000 : 0; T.v = null; T.eta = null; }
+  } else if (T && !T.ended) {
+    if (T.samples.length < 2) return T.prev;   // cancelled right away: keep showing the last real trip
+    T.ended = true; T.elapsed = T.last ? (T.last.gt - T.t0) / 1000 : 0; T.v = null; T.eta = null; }
   return T;
 }
 function trackQT() {
@@ -537,8 +539,8 @@ function render() {
   const CT = 'actor.state.tracked_contract.', cEnds = g(CT + 'details.ends_at_unix_ms'), cNow = g('header.game_time_unix_ms'), cTot = g(CT + 'details.objectives_total') || 0, cDone = g(CT + 'details.objectives_completed') || 0;
   const contract = g(CT + 'revision') == null ? '<h3>Contract</h3><div class="empty">No contract tracked</div>'
     : g(CT + 'details.title') == null ? '<h3>Contract</h3><div class="empty">Waiting for contract details…</div>'
-    : `<h3>Contract</h3><div class="ctitle">${esc(g(CT + 'details.title'))}</div><div class="cgiver">${esc(g(CT + 'details.giver_name') || '')}</div>
-       ${g(CT + 'details.current_objective.text') ? `<div class="cobj">▸ ${esc(g(CT + 'details.current_objective.text'))}</div>` : ''}
+    : `<h3>Contract${g(CT + 'details.giver_name') ? ` · <span class="cgiver">${esc(g(CT + 'details.giver_name'))}</span>` : ''}</h3><div class="ctitle" title="${esc(g(CT + 'details.title'))}">${esc(g(CT + 'details.title'))}</div>
+       ${g(CT + 'details.current_objective.text') ? `<div class="cobj" title="${esc(g(CT + 'details.current_objective.text'))}">▸ ${esc(g(CT + 'details.current_objective.text'))}</div>` : ''}
        <div class="cmeta2"><span>${cDone} / ${cTot} objectives</span>${cEnds != null && cNow != null ? `<span class="${cEnds - cNow < 300000 ? 'badc' : ''}">${dur((cEnds - cNow) / 1000)} left</span>` : ''}</div>
        ${cTot ? HUD.bar({v: cDone / cTot, segs: 24, h: 6, force: 'ok'}) : ''}`;
   const hc = {act: actFor, g, has, SP, en, num, esc, dur, dist, QT: QT.trip, QREF, contract, SESX: {ses: SES, hits: SES.hits, eta: SX.eta, mins, hitRecent: SX.t && SES.lastHit && SX.t - SES.lastHit < 30000}};
