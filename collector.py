@@ -646,7 +646,7 @@ def make_handler(store, port):
                 names = [n for n in (q.get("names") or "").split("|") if n][:40]
                 self._json(store.uex.find(names) if store.uex is not None else {})
             elif u.path == "/api/status":
-                self._json({**store.status, "control": store.control_enabled,
+                self._json({**store.status, "data": store.wiki.versions() if store.wiki else None, "control": store.control_enabled,
                             "armed": time.time() < store.armed_until, "arm_minutes": store.prefs.arm_minutes})
             else:
                 self._json({"error": "not found"}, 404)

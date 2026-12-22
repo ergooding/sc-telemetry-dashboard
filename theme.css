@@ -591,3 +591,4 @@ main{overflow-x:clip}.tabrun{position:fixed;height:2px;background:var(--acc);box
 .tile.sigs{grid-column:span 2}.tile.sigs b{display:flex;gap:10px;justify-content:center;font-size:12px}.tile.sigs b i{font-style:normal;color:var(--dim);font-size:10px}
 button.ach{font:inherit;font-size:11px;color:var(--fg);cursor:pointer}.avs input#atin{width:170px}.avs .avx{background:none;border:0;color:var(--acc);cursor:pointer;padding:0 2px}
 .shtab.uni td.wide .ppopen{max-width:100%}
+.verwarn{margin:6px 0;padding:4px 10px;border-left:3px solid var(--warn);background:rgba(255,176,32,.08);color:var(--warn);font-size:12px}.verwarn a{color:var(--acc);margin-left:6px}#ppv .verwarn{margin:4px 0}

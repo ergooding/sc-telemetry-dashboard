@@ -99,7 +99,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 <nav id="tabs"></nav>
 <div id="ctxtoast"></div>
 <div id="cmpm" class="cmpm" onclick="if(event.target===this)closeCompare()"><div class="cmpbox"><button class="x" onclick="closeCompare()" title="close (Esc)">×</button><h3 id="cmpt">Compare</h3><div id="cmpbody"></div></div></div>
-<div id="pickm" class="cmpm" onclick="if(event.target===this)closePick()"><div class="cmpbox ppbox"><button class="x" onclick="closePick()" title="close (Esc)">×</button><h3 id="ppt"></h3><div class="ppbar"><input type="text" id="ppq" placeholder="search: name, maker, type, class, grade or size — e.g. laser repeater, stealth, grade a, s2" oninput="ppSet('q',this.value)"><div id="ppf"></div></div><div id="ppk"></div><div class="ppgrid"><div id="ppl"></div><aside id="ppd"></aside></div></div></div>
+<div id="pickm" class="cmpm" onclick="if(event.target===this)closePick()"><div class="cmpbox ppbox"><button class="x" onclick="closePick()" title="close (Esc)">×</button><h3 id="ppt"></h3><div id="ppv"></div><div class="ppbar"><input type="text" id="ppq" placeholder="search: name, maker, type, class, grade or size — e.g. laser repeater, stealth, grade a, s2" oninput="ppSet('q',this.value)"><div id="ppf"></div></div><div id="ppk"></div><div class="ppgrid"><div id="ppl"></div><aside id="ppd"></aside></div></div></div>
 <div id="wtip"></div>
 </div>
 
@@ -1589,6 +1589,9 @@ function alphaStrip(items) {
     <label class="avs" title="Pick any ship, or type a deflection rating. Ratings come from the wiki; a shot at or below the rating is deflected by armour at full health.">against <input id="atin" list="atlist" placeholder="this ship · type any ship" value="${esc(T ? T.name : '')}" onfocus="this.select()" onchange="typeTgt(this)" onkeydown="if(event.key==='Enter')this.blur()">${T ? `<button class="avx" title="back to this ship" onclick="setATgt('')">×</button>` : ''}<small>${facts}</small></label>
     <datalist id="atlist">${tgShips().map(s => `<option value="${esc(s.name)}">${s.deflect ? `physical ${s.deflect.physical || '—'} · energy ${s.deflect.energy || '—'}` : ''}</option>`).join('')}</datalist></div>`;
 }
+/** Shown while the wiki's figures and the installed game are different versions. */
+const verWarn = () => { const v = ST && ST.data; if (!v || !v.mismatch) return '';
+  return `<div class="verwarn" title="Armour, shield and gun figures here, including 'gets through' and 'bounces', describe ${esc(v.wiki)}. They refresh by themselves once the wiki has your version.">${v.behind ? `These figures are from ${esc(v.wiki)}; your game is ${esc(v.game)}. Balance may have changed.` : `These figures are for ${esc(v.wiki)}; your installed game is ${esc(v.game)}.`} <a href="https://erkul.games/calculator" target="_blank" rel="noopener noreferrer">Check on Erkul</a></div>`; };
 const seenLine = (observed, diff) => { const m = new Map(); for (const c of observed) { const n = (catItem(c) || {name: c}).name; m.set(n, (m.get(n) || 0) + 1); }
   return m.size ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${[...m].map(([n, k]) => (k > 1 ? k + '× ' : '') + esc(n)).join(', ')} ${diff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : ''; };
 /** The unified planner table: every kind of part shares one set of columns, so numbers line up from top to bottom. */
@@ -1680,7 +1683,7 @@ function drawPick() {
   if (!PP) return; const sp = ppSlot(); if (!sp) return closePick();
   const kind = PP.kind, words = PP.q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), cur = catItem(pick(sp)), sz = sp.min === sp.max ? sp.max : sp.min + '–' + sp.max;
   const same = ppSlots(kind).filter(x => x.max === sp.max).length;
-  $('ppt').innerHTML = `Choose a part for <select onchange="ppGo(this.value)">${ppSlots(kind).map(x => `<option value="${x.port_id}" ${x === sp ? 'selected' : ''}>${esc(tidy(x.label))} · S${x.min === x.max ? x.max : x.min + '–' + x.max} · ${esc((catItem(pick(x)) || {name: x.stock_name || '—'}).name)}</option>`).join('')}</select>`;
+  $('ppv').innerHTML = verWarn(); $('ppt').innerHTML = `Choose a part for <select onchange="ppGo(this.value)">${ppSlots(kind).map(x => `<option value="${x.port_id}" ${x === sp ? 'selected' : ''}>${esc(tidy(x.label))} · S${x.min === x.max ? x.max : x.min + '–' + x.max} · ${esc((catItem(pick(x)) || {name: x.stock_name || '—'}).name)}</option>`).join('')}</select>`;
   // one tab per kind of part, counting what the search finds in each
   $('ppk').innerHTML = PPKINDS.filter(([k]) => ppSlots(k).length).map(([k, l, ic]) => { const n = ppPool(k, k === kind ? sp : null).filter(it => ppMatch(k, it, words)).length; return `<button class="${k === kind ? 'on' : ''}${n ? '' : ' nil'}" onclick="ppKind('${k}')">${HUD.icon(ic)}${esc(l)}<small>${n}</small></button>`; }).join('');
   const all = ppPool(kind, sp).map(it => ({i: {name: it.name, buy: it.price}, it})), cols = shCols(kind, null, false), bal = balance();
@@ -1804,7 +1807,7 @@ function renderPlannerIcons(mode) {
   if (mode === 'summary') {
     const ar = PL.armor || null;
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-      seenLine(observed, obsDiff) + (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals (change in Icon view)</div>` : '') + summary +
+      verWarn() + seenLine(observed, obsDiff) + (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals (change in Icon view)</div>` : '') + summary +
       (ar ? `<div class="pcard"><h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures<small>stock figures · % shown is damage the armour stops (shield absorbs more on top)</small></h3>${HUD.armorTiles(ar)}</div>` : '') +
       shoppingList() + `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
@@ -1848,7 +1851,7 @@ function renderPlannerIcons(mode) {
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
   el.innerHTML = head +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-    seenLine(observed, obsDiff) +
+    verWarn() + seenLine(observed, obsDiff) +
     (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + summary + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? planTable() : out}</div><aside class="srail">${l2rail}</aside></div>` : out) +
     `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>
       <div class="ctl" style="margin-top:8px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}</details>` +

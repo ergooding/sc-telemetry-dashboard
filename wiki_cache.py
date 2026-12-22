@@ -71,6 +71,7 @@ class WikiCache:
         self.req_times = deque()
         self.total_requests = 0
         self.last_error = None
+        self._ver_at, self._ver = 0, None
         self.meta = self._read(self.root / "meta.json") or {}
         self.last_manual = {}
         threading.Thread(target=self._run, daemon=True, name="wiki-worker").start()
@@ -270,7 +271,7 @@ class WikiCache:
         key = f"items:{kind}:{size}"
         rec = self._read(self._items_path(size, kind))
         now = time.time()
-        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind in COMPONENT_TYPES and rec.get("v") != 2)
+        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or self._outdated(rec) or (kind in COMPONENT_TYPES and rec.get("v") != 2)
                                      or (kind == "Radar" and any("aim" not in (i.get("s") or {}) for i in rec.get("items", [])))
                                      or (kind == "WeaponGun" and any("pellets" not in i for i in rec.get("items", []))))
         if (rec is None or stale) and key not in self.pending and now >= self.paused_until and (fps or 1 <= size <= 12):
@@ -315,7 +316,7 @@ class WikiCache:
     def targets(self):
         """Armour figures of every ship and vehicle, to compare gun damage with. One small list, refreshed weekly."""
         rec, now = self._read(self.root / "targets.json"), time.time()
-        if (rec is None or now - rec.get("fetched_at", 0) > ITEMS_TTL_S) and "targets" not in self.pending and now >= self.paused_until:
+        if (rec is None or now - rec.get("fetched_at", 0) > ITEMS_TTL_S or self._outdated(rec)) and "targets" not in self.pending and now >= self.paused_until:
             self.pending.add("targets")
             self.q.put(("targets", False))
         if rec is None:
@@ -493,22 +494,47 @@ class WikiCache:
         if not self.game_dir:
             return None
         m = self._read(self.game_dir / "build_manifest.id")
-        return dig(m, "Data", "Version")
+        branch = re.search(r"(\d+\.\d+\.\d+)", str(dig(m, "Data", "Branch") or ""))  # "sc-alpha-5.0.0"; Version has no patch number
+        return branch.group(1) if branch else dig(m, "Data", "Version")
+
+    def _outdated(self, rec):
+        """A saved list made from another game version than the wiki serves now."""
+        code = self.default_code()
+        return bool(code and rec.get("version") and rec["version"] != code)
+
+    @staticmethod
+    def _patch_no(text):
+        m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+        return tuple(int(x or 0) for x in m.groups()) if m else None
 
     def status(self):
         now = time.time()
         build, code = self.game_build(), self.default_code()
-        mismatch = None
-        if build and code:
-            mismatch = build.split(".")[:2] != re.split(r"[.-]", code)[:2]
+        game, data = self._patch_no(build), self._patch_no(code)
+        if game and data and game[2] >= 100:  # no branch name in the manifest: the third number is a build counter
+            game, data = game[:2], data[:2]
+        mismatch = game != data if game and data else None
         return {
-            "dataset_version": code, "game_build": build, "version_mismatch": mismatch,
+            "dataset_version": code, "game_build": build, "version_mismatch": mismatch, "data_behind": game > data if mismatch else False,
             "version_checked_at": dig(self.meta, "default", "checked_at"),
             "requests_total": self.total_requests, "requests_last_hour": sum(1 for t in self.req_times if now - t < 3600),
             "paused_for_s": max(0, int(self.paused_until - now)), "last_error": self.last_error,
             "limits": {"min_gap_s": MIN_GAP_S, "hourly_cap": HOURLY_CAP, "version_check_h": VERSION_CHECK_S // 3600,
                        "revalidate_h": REVALIDATE_S // 3600},
         }
+
+    def versions(self):
+        """Which game version the figures describe and which one is installed (re-read at most once a minute)."""
+        now = time.time()
+        if now - self._ver_at > 60:
+            st = self.status()
+            self._ver_at, self._ver = now, {"wiki": self._short(st["dataset_version"]), "game": self._short(st["game_build"]),
+                                            "mismatch": bool(st["version_mismatch"]), "behind": st["data_behind"]}
+        return self._ver
+
+    @staticmethod
+    def _short(text):
+        return re.split(r"-", text or "")[0] or None
 
     def cached_ships(self):
         out = []
