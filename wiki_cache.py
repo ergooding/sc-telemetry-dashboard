@@ -217,7 +217,11 @@ class WikiCache:
         elif kind == "Radar":
             r = it.get("radar") or {}
             sn = r.get("sensitivity") or {}
-            st = {"ir": sn.get("infrared"), "em": sn.get("electromagnetic"), "cs": sn.get("cross_section"), "cooldown": r.get("cooldown")}
+            st = {"ir": sn.get("infrared"), "em": sn.get("electromagnetic"), "cs": sn.get("cross_section"), "cooldown": r.get("cooldown"),
+                  "aim": dig(r, "aim_assist", "distance_max_assignment"), "aim_min": dig(r, "aim_assist", "distance_min_assignment"),
+                  "aim_buf": dig(r, "aim_assist", "outside_range_buffer_distance"), "ground": dig(r, "ground_vehicle_sensitivity", "infrared"),
+                  "hp": dig(it, "durability", "health"), "dist": dig(it, "distortion", "max"),
+                  "pmin": dig(it, "resource_network", "usage", "power", "min"), "em_min": dig(it, "emission", "em_min")}
         base["s"] = st
         base["details"] = cls._details(kind, it, st, base)
         return base
@@ -244,7 +248,10 @@ class WikiCache:
                      ("Fuel use", n((st["fuel_gm"] or 0) * 1000, 3, " per Tm") if st["fuel_gm"] is not None else None),
                      ("Disconnect range", n((st["disconnect"] or 0) / 1000, 1, " km") if st["disconnect"] is not None else None)]
         elif kind == "Radar":
-            rows += [("IR sensitivity", n(st["ir"], 2)), ("EM sensitivity", n(st["em"], 2)), ("Cross-section sensitivity", n(st["cs"], 2)), ("Cooldown", n(st["cooldown"], 1, " s"))]
+            rows += [("Aim assist range", n(st["aim"], 0, " m")), ("Aim assist, minimum figure", n(st["aim_min"], 0, " m")),
+                     ("Aim assist buffer", n(st["aim_buf"], 0, " m")), ("Health", n(st["hp"])), ("Distortion tolerance", n(st["dist"])),
+                     ("Least power it runs on", n(st["pmin"], 0, " segments")), ("EM signature at least power", n(st["em_min"])),
+                     ("Sensitivity to ground vehicles", n(st["ground"], 2)), ("IR sensitivity", n(st["ir"], 2)), ("EM sensitivity", n(st["em"], 2)), ("Cross-section sensitivity", n(st["cs"], 2)), ("Cooldown", n(st["cooldown"], 1, " s"))]
         rows += [("Power draw", n(b["power"], 0, " segments")), ("EM signature", n(b["em"])), ("IR signature", n(b["ir"])),
                  ("Lowest price", n(b["price"], 0, " aUEC")), ("Sold at", ", ".join(b["sold_at"]) or None)]
         return [[k, v] for k, v in rows if v not in (None, "", "0")]
@@ -264,6 +271,7 @@ class WikiCache:
         rec = self._read(self._items_path(size, kind))
         now = time.time()
         stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind in COMPONENT_TYPES and rec.get("v") != 2)
+                                     or (kind == "Radar" and any("aim" not in (i.get("s") or {}) for i in rec.get("items", [])))
                                      or (kind == "WeaponGun" and any("pellets" not in i for i in rec.get("items", []))))
         if (rec is None or stale) and key not in self.pending and now >= self.paused_until and (fps or 1 <= size <= 12):
             self.pending.add(key)

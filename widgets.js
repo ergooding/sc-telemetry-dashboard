@@ -465,7 +465,8 @@ const HUD = (() => {
     PowerPlant: [['Power output', 'segs', v => v + ' seg']],
     Cooler: [['Cooling', 'segs', v => v + ' seg']],
     QuantumDrive: [['Speed', 'speed', v => v.toFixed(1) + ' Mm/s'], ['Spool-up', 'spool', v => v.toFixed(1) + ' s', 1], ['Cooldown', 'cooldown', v => v.toFixed(1) + ' s', 1], ['Fuel use', 'fuel_gm', v => (v * 1000).toFixed(3) + '/Tm', 1]],
-    Radar: [['IR', 'ir', v => v.toFixed(2)], ['EM', 'em', v => v.toFixed(2)], ['Cross-sec.', 'cs', v => v.toFixed(2)], ['Cooldown', 'cooldown', v => v.toFixed(1) + ' s', 1]]
+    Radar: [['Aim assist range', 'aim', v => Math.round(v).toLocaleString('en-US') + ' m'], ['Health', 'hp', v => compact(v)], ['Distortion tol.', 'dist', v => compact(v)], ['Least power', 'pmin', v => +v.toFixed(1) + ' seg', 1], ['EM at least power', 'em_min', v => compact(v), 1],
+      ['IR', 'ir', v => v.toFixed(2)], ['EM', 'em', v => v.toFixed(2)], ['Cross-sec.', 'cs', v => v.toFixed(2)], ['Cooldown', 'cooldown', v => v.toFixed(1) + ' s', 1]]
   };
   const KICON = {
     Shield: '<path d="M12 2 4 5v6c0 5 3.4 8.6 8 11 4.6-2.4 8-6 8-11V5z"/>', PowerPlant: '<path d="M13 2 5 13h6l-1 9 9-12h-6z"/>',
@@ -488,7 +489,7 @@ const HUD = (() => {
       const n = norm(v, k, inv), sv = stock && stock.s ? norm(stock.s[k], k, inv) : null;
       return `<div class="cst"><small>${label}</small><b>${fmt(v)}</b>${bar({v: n, segs: 16, h: 8, warn: .5, crit: .2, peak: sv})}</div>`;
     }).join('');
-    const extra = [['Power draw', it.power != null ? it.power + ' seg' : null, it.power, 'power', 1], ['Mass', it.mass != null ? Math.round(it.mass) + ' kg' : null, it.mass, 'mass', 1]]
+    const extra = [['Power draw', it.power != null ? it.power + ' seg' : null, it.power, 'power', 1], ['Mass', it.mass ? Math.round(it.mass) + ' kg' : null, it.mass, 'mass', 1]]
       .filter(r => r[1]).map(([l, t, v, k, inv]) => { const vs = peers.map(p => p[k]).filter(x => x != null), lo = Math.min(...vs), hi = Math.max(...vs); const n = hi === lo ? 1 : 1 - (v - lo) / (hi - lo); return `<div class="cst"><small>${l}</small><b>${t}</b>${bar({v: n, segs: 16, h: 8, warn: .5, crit: .2})}</div>`; }).join('');
     const sig = [it.em != null && it.em ? ['EM signature', compact(it.em)] : null, it.ir ? ['IR signature', compact(it.ir)] : null, it.maker ? ['Maker', esc2(it.maker)] : null,
       it.price ? ['Lowest price', compact(it.price) + ' aUEC'] : null, it.sold_at && it.sold_at.length ? ['Sold at', esc2(it.sold_at.join(', '))] : null].filter(Boolean);
@@ -525,7 +526,7 @@ const HUD = (() => {
     if (!a || !b) return '';
     const comp = !!CSTATS[a.kind] && a.kind === b.kind;
     const defs = (comp ? CSTATS[a.kind].map(([l, k, f, inv]) => [l, it => it.s && it.s[k], f, inv]) : WSTATS.map(([l, k, f]) => [l, it => it[k], f]))
-      .concat(comp ? [['Power draw', it => it.power, v => v + ' seg', 1], ['Mass', it => it.mass, v => Math.round(v) + ' kg', 1]] : [])
+      .concat(comp ? [['Power draw', it => it.power, v => v + ' seg', 1], ['Mass', it => it.mass || null, v => Math.round(v) + ' kg', 1]] : [])
       .concat([['Price', it => it.price, v => compact(v) + ' aUEC', 1]]);
     let better = 0, worse = 0;
     const rows = defs.map(([label, get, fmt, inv]) => {

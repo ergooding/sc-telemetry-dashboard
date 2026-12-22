@@ -1274,7 +1274,8 @@ const CKIND = {
   PowerPlant: {label: 'Power plants', key: 's.segs', cols: [['segs', 'Power segments', v => num(v)]]},
   Cooler: {label: 'Coolers', key: 's.segs', cols: [['segs', 'Cooling segments', v => num(v)]]},
   QuantumDrive: {label: 'Quantum drive', key: 's.speed', cols: [['speed', 'Speed Mm/s', f1], ['spool', 'Spool', v => f1(v) + ' s'], ['cooldown', 'Cooldown', v => f1(v) + ' s']]},
-  Radar: {label: 'Radar', key: 's.ir', cols: [['ir', 'IR', v => num(v, 2)], ['em', 'EM', v => num(v, 2)], ['cs', 'Cross-sec.', v => num(v, 2)]]}
+  // sensitivity (IR, EM, cross-section) is the same for nearly every radar of a size, so it is only in the detail view
+  Radar: {label: 'Radar', key: 's.aim', cols: [['aim', 'Aim assist', v => v == null ? '—' : num(v) + ' m'], ['hp', 'Health', v => num(v)], ['dist', 'Distortion tol.', v => num(v)]]}
 };
 const ckey = (it, kind) => (it && it.s && it.s[CKIND[kind].key.slice(2)]) || 0;
 function compTotals(useStock) {
