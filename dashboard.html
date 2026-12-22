@@ -274,11 +274,15 @@ document.addEventListener('click', e => { const el = e.target.closest && e.targe
 
 // ---- quantum trip tracker: speed is derived from how fast the remaining distance shrinks (telemetry has no QT speed)
 let QT = {trip: null}, QREF = null, QREFKEY = '';
-function trackQT() {
-  const Q = 'vehicle.state.quantum_travel.', st = String(g(Q + 'state') || '').replace('QUANTUM_TRAVEL_STATE_', ''), rem = g(Q + 'remaining_distance_m'), gt = g('header.game_time_unix_ms');
-  let T = QT.trip;
+const QTP = 'vehicle.state.quantum_travel.';
+/** One reading of the drive. An empty state means the game sends no ship data (you left the seat): the trip stays open and carries on when you are back. */
+function qtStep(T, {st, rem, gt, eta, dest}) {
+  st = String(st || '').replace('QUANTUM_TRAVEL_STATE_', '');
+  if (T && !T.ended && !st) { T.away = true; return T; }
   if (st === 'TRAVELING' && rem != null && gt != null) {
-    if (!T || T.ended) T = QT.trip = {ended: false, t0: gt, total: rem, dest: g(Q + 'destination.display_name'), samples: [], raw: [], vMax: 0, v: null, last: null, from: ''};
+    const L = T && T.last, other = L && (rem > L.rem * 1.05 + 1e6 || gt < L.gt - 5000 || (T.away && dest && T.dest && dest !== T.dest));
+    if (!T || T.ended || other) T = {ended: false, t0: gt, total: rem, dest, samples: [], raw: [], vMax: 0, v: null, last: null};
+    T.away = false;
     if (!T.last || gt - T.last.gt >= 400) {
       if (T.last) {
         const raw = (T.last.rem - rem) / ((gt - T.last.gt) / 1000);
@@ -286,9 +290,40 @@ function trackQT() {
       }
       T.last = {gt, rem};
     }
-    T.rem = rem; T.eta = g(Q + 'eta_seconds'); T.elapsed = (gt - T.t0) / 1000; T.dest = g(Q + 'destination.display_name') || T.dest;
+    T.rem = rem; T.eta = eta; T.elapsed = Math.max(0, (gt - T.t0) / 1000); T.dest = dest || T.dest;
   } else if (T && !T.ended) { T.ended = true; T.elapsed = T.last ? (T.last.gt - T.t0) / 1000 : 0; T.v = null; T.eta = null; }
+  return T;
 }
+function trackQT() {
+  QT.trip = qtStep(QT.trip, {st: g(QTP + 'state'), rem: g(QTP + 'remaining_distance_m'), gt: g('header.game_time_unix_ms'), eta: g(QTP + 'eta_seconds'), dest: g(QTP + 'destination.display_name')});
+}
+/** Replay the collector's change log, so the curve starts at the start of the trip after a refresh or when the page was opened or hidden mid-trip. */
+function qtReplay(evs) {
+  let T = null, cur = {};
+  for (let i = 0; i < evs.length;) {
+    const e = evs[i];
+    if (e.type === 'conn') { T = null; cur = {}; i++; continue; }
+    if (e.type === 'section') { if (e.section === 'vehicle') { cur = {}; if (!e.present) T = qtStep(T, {}); } i++; continue; }
+    let step = false;   // all changes of one frame belong together
+    for (; i < evs.length && evs[i].type === 'change' && evs[i].seq === e.seq; i++) {
+      const k = evs[i].path.startsWith(QTP) ? evs[i].path.slice(QTP.length) : ''; if (!k) continue;
+      cur[k] = evs[i].new; if (k === 'state' || k === 'remaining_distance_m') step = true;
+    }
+    const rem = cur.remaining_distance_m;
+    if (step) T = qtStep(T, {st: cur.state || (rem != null ? 'TRAVELING' : ''), rem, gt: e.game_time_ms, eta: cur.eta_seconds, dest: cur['destination.display_name']});
+  }
+  return T;
+}
+async function qtBackfill() {
+  try {
+    const get = q => fetch('/api/events?limit=1000000&' + q).then(r => r.json()).then(j => j.events);
+    const [a, b] = await Promise.all([get('types=change&q=quantum_travel.'), get('types=section,conn')]);
+    const T = qtReplay(a.concat(b).sort((x, y) => x.id - y.id)), L = QT.trip;
+    if (T && T.samples.length && (!L || T.t0 <= L.t0 + 2000 || T.samples.length >= L.samples.length)) { QT.trip = T; render(); }
+  } catch (e) {}
+}
+let QTHID = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) QTHID = Date.now(); else if (QTHID && Date.now() - QTHID > 15000) qtBackfill(); });
 async function loadQref() {
   const cls = SP && SP.state === 'ok' ? SP.class_name : ''; if (!cls || cls === QREFKEY) return;
   const c = (SP.components || []).find(x => x.type === 'QuantumDrive'); if (!c) { QREFKEY = cls; QREF = null; return; }
@@ -1742,6 +1777,7 @@ async function setTestUex() {
   setMsg('set-uex-stat', r.message, r.ok);
 }
 
+qtBackfill();
 setPoll(); setInterval(setPoll, 3000);
 pollShops(); setInterval(pollShops, 10000);
 pollHangar(); setInterval(pollHangar, 5000);

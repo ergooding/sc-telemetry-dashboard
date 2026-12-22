@@ -242,13 +242,13 @@ const HUD = (() => {
     const W = 420, H = 120, L = 34, B = 18, Tp = 8, pw = W - L - 6, ph = H - B - Tp;
     const xmax = Math.max(T.elapsed + (live && T.eta ? T.eta : 0), 10), ref = R && R.speed ? R.speed * 1e6 : 0, ymax = Math.max(T.vMax, ref) * 1.1 || 1;
     const X = t => L + t / xmax * pw, Y = v => Tp + ph - v / ymax * ph;
-    const pts = T.samples.map(p => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`);
+    const pts = [{t: 0, v: T.samples[0].v}, ...T.samples].map(p => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`);
     const last = T.samples[T.samples.length - 1];
     let svg = `<svg class="qcurve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" width="100%" height="${H}">`;
     for (let i = 0; i <= 4; i++) { const y = Tp + ph * i / 4; svg += `<path class="qgrid" d="M${L} ${y}H${W - 6}"/><text class="qax" x="${L - 4}" y="${y + 3}" text-anchor="end">${mm(ymax * (1 - i / 4))}</text>`; }
     svg += `<text class="qax" x="${L}" y="${H - 4}">0 s</text><text class="qax" x="${W - 6}" y="${H - 4}" text-anchor="end">${live && T.eta ? 'ETA ' + dur(T.elapsed + T.eta) : dur(T.elapsed)}</text>`;
     if (ref) svg += `<path class="qref" d="M${L} ${Y(ref)}H${W - 6}"/><text class="qax" x="${W - 8}" y="${Y(ref) - 3}" text-anchor="end">${esc2(R.name)} stock ${mm(ref)}</text>`;
-    svg += `<path class="qarea" d="M${X(T.samples[0].t).toFixed(1)},${Tp + ph} L${pts.join(' L')} L${X(last.t).toFixed(1)},${Tp + ph}Z"/><path class="qline" d="M${pts.join(' L')}"/>`;
+    svg += `<path class="qarea" d="M${X(0).toFixed(1)},${Tp + ph} L${pts.join(' L')} L${X(last.t).toFixed(1)},${Tp + ph}Z"/><path class="qline" d="M${pts.join(' L')}"/>`;
     if (live) svg += `<circle class="qdot" cx="${X(last.t).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.5"/>`;
     return svg + '</svg><small class="qcap">speed (Mm/s) vs time · derived from distance remaining</small>';
   }
