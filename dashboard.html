@@ -100,6 +100,7 @@ label.auto{color:var(--dim);font-size:12px;cursor:pointer}
 <div id="ctxtoast"></div>
 <div id="cmpm" class="cmpm" onclick="if(event.target===this)closeCompare()"><div class="cmpbox"><button class="x" onclick="closeCompare()" title="close (Esc)">×</button><h3 id="cmpt">Compare</h3><div id="cmpbody"></div></div></div>
 <div id="pickm" class="cmpm" onclick="if(event.target===this)closePick()"><div class="cmpbox ppbox"><button class="x" onclick="closePick()" title="close (Esc)">×</button><h3 id="ppt"></h3><div id="ppv"></div><div class="ppbar"><input type="text" id="ppq" placeholder="search: name, maker, type, class, grade or size — e.g. laser repeater, stealth, grade a, s2" oninput="ppSet('q',this.value)"><div id="ppf"></div></div><div id="ppk"></div><div class="ppgrid"><div id="ppl"></div><aside id="ppd"></aside></div></div></div>
+<div id="tgm" class="cmpm" onclick="if(event.target===this)closeTgt()"><div class="cmpbox tgbox"><button class="x" onclick="closeTgt()" title="close (Esc)">×</button><h3>Compare your guns against</h3><div class="ppbar"><input type="text" id="tgq" autocomplete="off" placeholder="search: ship, model or maker, or type a deflection rating" oninput="TG.q=this.value;TG.at=0;drawTgt()" onkeydown="tgKey(event)"><div id="tgs"></div></div><div id="tgr"></div><div class="tggrid"><nav id="tgk"></nav><div id="tgl"></div></div><div id="tgn"></div></div></div>
 <div id="wtip"></div>
 </div>
 
@@ -1533,7 +1534,7 @@ function drawCompare() {
   $('cmpm').classList.add('on');
 }
 function closeCompare() { $('cmpm').classList.remove('on'); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCompare(); closePick(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCompare(); closePick(); closeTgt(); } });
 function pSel(id) { PSEL = PSEL === id && !(L2 && HVIEW === 'icons') ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
@@ -1548,21 +1549,66 @@ let TARGETS = null, TGAT = 0;
 function loadTargets() {
   if (TARGETS || Date.now() - TGAT < 5000) return; TGAT = Date.now();
   fetch('/api/targets').then(r => r.ok ? r.json() : null).then(j => {
-    if (j && j.state === 'ok') { TARGETS = j.ships; if (HVIEW !== 'summary' && !tgBusy()) renderPlanner(); } else if (j && j.state === 'fetching') setTimeout(loadTargets, 5100);
+    if (j && j.state === 'ok') { TARGETS = j.ships; if (HVIEW !== 'summary') renderPlanner(); drawTgt(); } else if (j && j.state === 'fetching') setTimeout(loadTargets, 5100);
   }).catch(() => {});
 }
-const tgBusy = () => document.activeElement && document.activeElement.id === 'atin';
 const tgShips = () => TARGETS || [...HG.ships, ...(HG.cached || [])].map(s => ({class_name: s.class_name, name: s.name || s.class_name, full: s.name}));
 const tgOf = () => ATGT === 'num' ? {name: 'rating ' + num(ANUM)} : tgShips().find(s => s.class_name === ATGT) || null;
 function setATgt(v) { ATGT = v; store.set('atgt', v); renderPlanner(); }
-/** The target box takes a ship name, part of one, or a plain number. */
-function typeTgt(el) {
-  const q = el.value.trim().toLowerCase(); el.blur(); if (!q) return setATgt('');
-  if (/^\d+$/.test(q)) { ANUM = +q; store.set('anum', ANUM); return setATgt(ANUM ? 'num' : ''); }
-  const all = tgShips(), n = s => [s.name, s.full].map(x => String(x || '').toLowerCase());
-  const hit = all.find(s => n(s).includes(q)) || all.find(s => n(s).some(x => x.startsWith(q))) || all.find(s => n(s).some(x => x.includes(q)));
-  if (!hit) { ctxToast(`No ship called "${el.value.trim()}"`); return renderPlanner(); }
-  setATgt(hit.class_name);
+// ===== target picker: every ship by maker and model, coloured by what your guns do to it =====
+let TG = null, TGHITS = [];
+const TGMAKERS = {AEGS: 'Aegis', ANVL: 'Anvil', ARGO: 'Argo', BANU: 'Banu', CNOU: 'Consolidated Outland', CRUS: 'Crusader', DRAK: 'Drake', ESPR: 'Esperia', GAMA: 'Gatac', GLSN: "Grey's Market", GRIN: 'Greycat', KRIG: 'Kruger', MISC: 'MISC', MRAI: 'Mirai', ORIG: 'Origin', RSI: 'RSI', TMBL: 'Tumbril', VNCL: 'Vanduul', XIAN: 'Aopoa', XNAA: 'Aopoa'};
+const TGEDITION = /wikelo|pyam|edition|\bbis\b/i;
+function tgMaker(s) { const f = s.full || ''; return /^Mirai /.test(f) ? 'Mirai' : /^Esperia /.test(f) ? 'Esperia' : TGMAKERS[s.class_name.split('_')[0]] || 'Other'; }
+const tgName = s => s.name.replace(/^(MISC|Vanduul) /, '');
+function tgModel(s) {
+  const n = tgName(s), fam = n.match(/Hornet|Lightning|Pisces|Spirit|Hercules|Wolf/), num_ = n.match(/^([1-6])\d\d?[a-z]\b/);
+  return fam ? fam[0] : num_ ? num_[1] + '00 series' : n.match(/^(Idris|ROC)/) ? n.match(/^(Idris|ROC)/)[0] : n.split(' ')[0];
+}
+/** What the guns fitted now do to a rating: all / some / none get through, or null when it cannot be told. */
+function tgVerdict(d) {
+  if (!d || !PL || PL.state !== 'ok') return null;
+  const by = new Map(); for (const sp of PL.spots) { if (isDis(sp.port_id)) continue; const it = catItem(pick(sp)); if (it && it.alpha) by.set(it.name, it); }
+  const rows = [...by.values()].map(it => ({it, ok: over(it, d)})).filter(x => x.ok != null); if (!rows.length) return null;
+  const n = rows.filter(x => x.ok).length;
+  return {tone: n === rows.length ? 'ok' : n ? 'some' : 'bad', text: rows.map(x => `${x.it.name}: ${x.ok ? 'gets through' : 'bounces'}`).join('\n')};
+}
+function openTgt() { const t = tgOf(); TG = {q: '', maker: t && t.class_name ? tgMaker(t) : store.get('tgmaker') || '', size: '', at: 0}; loadTargets(); $('tgm').classList.add('on'); $('tgq').value = ''; drawTgt(); $('tgq').focus(); const on = document.querySelector('#tgl .tgs.cur'); if (on) on.scrollIntoView({block: 'center'}); }
+function closeTgt() { TG = null; $('tgm').classList.remove('on'); }
+function chooseTgt(v, rating) {
+  if (rating) { ANUM = rating; store.set('anum', rating); }
+  else if (v) { let rec = []; try { rec = JSON.parse(store.get('tgrec') || '[]'); } catch (e) {} store.set('tgrec', JSON.stringify([v, ...rec.filter(x => x !== v)].slice(0, 6))); }
+  closeTgt(); setATgt(v);
+}
+function tgSet(k, v) { TG[k] = v; TG.at = 0; if (k === 'maker') { store.set('tgmaker', v); TG.q = $('tgq').value = ''; } drawTgt(); if (k === 'maker') $('tgl').scrollTop = 0; $('tgq').focus(); }
+function tgKey(e) {
+  const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (step) { e.preventDefault(); TG.at = Math.max(0, Math.min(TGHITS.length - 1, TG.at + (TG.moved || TG.q.trim() ? step : 0))); TG.moved = true; drawTgt(); const el = document.querySelector('#tgl .tgs.at'); if (el) el.scrollIntoView({block: 'nearest'}); }
+  else if (e.key === 'Enter') { const q = TG.q.trim(), h = TGHITS[TG.at]; if (h && (q || TG.moved)) chooseTgt(h.class_name); else if (/^\d+$/.test(q) && +q) chooseTgt('num', +q); }
+
+}
+function drawTgt() {
+  if (!TG) return;
+  const words = TG.q.toLowerCase().split(/\s+/).filter(Boolean), all = tgShips().map(s => ({s, maker: tgMaker(s), model: tgModel(s), name: tgName(s)}));
+  const same = (a, b) => JSON.stringify([a.deflect, a.armor_hp]) === JSON.stringify([b.deflect, b.armor_hp]);
+  // special editions armoured like their plain sibling only turn up in a search
+  const list = all.filter(x => words.length ? words.every(w => `${x.s.name} ${x.s.full} ${x.maker} ${x.model}`.toLowerCase().includes(w)) : x.s.class_name === ATGT || !TGEDITION.test(x.s.name) || !all.some(y => y !== x && !TGEDITION.test(y.s.name) && x.maker === y.maker && x.model === y.model && same(x.s, y.s)));
+  const sized = list.filter(x => !TG.size || String(x.s.size) === TG.size), shown = sized.filter(x => words.length || !TG.maker || x.maker === TG.maker);
+  const btn = (x, cls = '') => { const s = x.s, v = tgVerdict(s.deflect), d = s.deflect || {};
+    return `<button class="tgs ${v ? v.tone : ''}${s.class_name === ATGT ? ' cur' : ''}${cls}" title="${esc([d.physical ? `Deflects physical ${d.physical}, energy ${d.energy || '—'} per shot` : 'No rating loaded', s.armor_hp ? `Armour ${num(s.armor_hp)}, shields ${num(s.shield_hp || 0)}, hull ${num(s.hull_hp || 0)}` : '', v ? v.text : ''].filter(Boolean).join('\n'))}" onclick="chooseTgt('${s.class_name}')"><b>${esc(x.name)}</b><small>${d.physical ? `${num(d.physical)} / ${d.energy ? num(d.energy) : '—'}` : '—'}</small></button>`; };
+  const count = m => sized.filter(x => x.maker === m).length;
+  $('tgk').innerHTML = `<button class="${!TG.maker && !words.length ? 'on' : ''}" onclick="tgSet('maker','')">All makers<small>${sized.length}</small></button>` + [...new Set(all.map(x => x.maker))].sort().map(m => { const n = count(m); return `<button class="${TG.maker === m && !words.length ? 'on' : ''}${n ? '' : ' nil'}" onclick="tgSet('maker',${jsq(m)})">${esc(m)}<small>${n}</small></button>`; }).join('');
+  $('tgs').innerHTML = TARGETS ? ['', '1', '2', '3', '4', '5', '6'].map(z => `<button class="${TG.size === z ? 'on' : ''}" title="${z ? 'only size ' + z + ' ships' : 'every size'}" onclick="tgSet('size','${z}')">${z ? 'S' + z : 'any size'}</button>`).join('') : '';
+  let rec = []; try { rec = JSON.parse(store.get('tgrec') || '[]'); } catch (e) {}
+  const quick = [...new Set([...rec, ...HG.ships.map(x => x.class_name)])].filter(k => k !== SEL).map(k => all.find(x => x.s.class_name === k)).filter(Boolean).slice(0, 7), n = TG.q.trim();
+  $('tgr').innerHTML = `<button class="tgs plain${!ATGT ? ' cur' : ''}" onclick="chooseTgt('')"><b>Another ${esc((PL && PL.name) || 'of this ship')}</b></button>${/^\d+$/.test(n) && +n ? `<button class="tgs plain" onclick="chooseTgt('num',${+n})"><b>A rating of ${num(+n)}</b></button>` : ''}${quick.length ? `<span class="alab">recent &amp; yours</span>${quick.map(x => btn(x)).join('')}` : ''}`;
+  TGHITS = []; let h = '';
+  for (const m of [...new Set(shown.map(x => x.maker))].sort()) {
+    const models = new Map(); for (const x of shown) if (x.maker === m) { if (!models.has(x.model)) models.set(x.model, []); models.get(x.model).push(x); }
+    h += `<h4>${esc(m)}</h4><div class="tgmk">` + [...models].sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true})).map(([k, xs]) => `<div class="tgrow"><span>${esc(k)}${xs[0].s.size ? `<small>S${xs[0].s.size}</small>` : ''}</span><div>${xs.map(x => { TGHITS.push(x.s); return btn(x, (words.length || TG.moved) && TGHITS.length - 1 === TG.at ? ' at' : ''); }).join('')}</div></div>`).join('') + '</div>';
+  }
+  $('tgl').innerHTML = h || `<div class="empty">No ship matches${TG.size ? ' at size ' + TG.size : ''}.</div>`;
+  $('tgn').innerHTML = `<span class="ok">all your guns get through</span><span class="some">some do</span><span class="bad">all bounce</span><span>numbers are physical / energy rating</span>${TARGETS ? '<span>special editions with the same armour appear when you search</span>' : '<span>loading the full ship list…</span>'}`;
 }
 function deflectOf(cls) {   // {physical, energy}, null = none known, undefined = still loading
   if (cls === 'num') return ANUM ? {physical: ANUM, energy: ANUM} : null;
@@ -1572,7 +1618,8 @@ function deflectOf(cls) {   // {physical, energy}, null = none known, undefined 
   return ADEF[cls];
 }
 /** true / false = one shot is above / not above the target's rating, null = cannot tell */
-function beats(it) { const s = perShot(it), d = deflectOf(ATGT), lim = d && d[s.type]; return lim == null || s.unsure || !s.v ? null : s.v > lim; }
+function over(it, d) { const s = perShot(it), lim = d && d[s.type]; return lim == null || s.unsure || !s.v ? null : s.v > lim; }
+const beats = it => over(it, deflectOf(ATGT));
 /** One chip per kind of gun: damage of a single shot, and whether it gets over the chosen ship's deflection rating. */
 function alphaStrip(items) {
   loadTargets();
@@ -1584,9 +1631,9 @@ function alphaStrip(items) {
     const why = s.unsure ? 'Listed damage is all pellets together; the damage of one pellet is not loaded yet, so it is not compared.' : lim == null ? `No ${ty.toLowerCase()} deflection rating to compare with.` : `${num(s.v)} per ${s.pel > 1 ? 'pellet' : 'shot'} against a rating of ${num(lim)}. ` + (over ? 'Gets through full-health armour.' : 'Bounces off full-health armour. Player tests say the rating drops as armour is worn down, and that turrets and thrusters can still be damaged. Click for guns that get through.');
     return `<button class="ach ${over == null ? '' : over ? 'ok' : 'bad'}" title="${esc(why)}" onclick="openPick('${sp.port_id}')${over === false ? ";ppFilter('type','');ppFilter('beats',1)" : ''}">${wIcon(weaponInfo(it.class_name).type)}<i>${esc(it.name)}${n > 1 ? ' ×' + n : ''}</i><b>${num(s.v)}</b><small>${s.unsure ? 'all pellets' : s.pel > 1 ? `per pellet · ${s.pel} pellets` : ty}</small>${over == null ? '' : `<em>vs ${num(lim)} · ${over ? 'gets through' : 'bounces'}</em>`}</button>`;
   }).join('');
-  const facts = !d ? (d === undefined ? 'loading…' : 'no rating listed') : [d.physical && `physical ${num(d.physical)}`, d.energy && ATGT !== 'num' && `energy ${num(d.energy)}`, T && T.armor_hp && `armour ${num(T.armor_hp)}`, T && T.shield_hp && `shields ${num(T.shield_hp)}`].filter(Boolean).join(' · ');
-  return `<div class="ashot"><label class="avs" title="Damage of one shot from one gun, compared with this ship's deflection rating. Pick any ship, or type a rating. Ratings come from the wiki; a shot at or below the rating is deflected by armour at full health."><span class="alab">One shot against</span><input id="atin" list="atlist" placeholder="another ${esc((PL && PL.name) || 'of this ship')}" value="${esc(T ? T.name : '')}" onfocus="this.select()" onchange="typeTgt(this)" onkeydown="if(event.key==='Enter')this.blur()">${T ? `<button class="avx" title="back to this ship" onclick="setATgt('')">×</button>` : ''}<small>${facts}</small></label><span class="achs">${chips}</span>
-    <datalist id="atlist">${tgShips().map(s => `<option value="${esc(s.name)}">${s.deflect ? `physical ${s.deflect.physical || '—'} · energy ${s.deflect.energy || '—'}` : ''}</option>`).join('')}</datalist></div>`;
+  const facts = !d ? (d === undefined ? 'loading…' : 'no rating listed') : ATGT === 'num' ? 'for physical and energy guns alike' : [d.physical && `physical ${num(d.physical)}`, d.energy && `energy ${num(d.energy)}`, T && T.armor_hp && `armour ${num(T.armor_hp)}`, T && T.shield_hp && `shields ${num(T.shield_hp)}`].filter(Boolean).join(' · ');
+  return `<div class="ashot"><span class="avs" title="Damage of one shot from one gun, compared with this ship's deflection rating. Ratings come from the wiki; a shot at or below the rating is deflected by armour at full health."><span class="alab">One shot against</span><button class="ppopen tgopen" onclick="openTgt()" title="choose any ship by maker and model">${HUD.icon('ship')}<b>${esc(T ? T.name.replace(/^MISC /, '') : 'another ' + ((PL && PL.name) || 'of this ship'))}</b>${T && T.class_name ? `<small>${esc(tgMaker(T))}${T.size ? ' · S' + T.size : ''}</small>` : ''}<em>change</em></button>${T ? `<button class="avx" title="back to this ship" onclick="setATgt('')">×</button>` : ''}<small>${facts}</small></span><span class="achs">${chips}</span>
+    </div>`;
 }
 /** Shown while the wiki's figures and the installed game are different versions. */
 const verWarn = () => { const v = ST && ST.data; if (!v || !v.mismatch) return '';
