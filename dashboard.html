@@ -888,10 +888,24 @@ document.addEventListener('keydown', e => {
   if (e.key === ' ' && ST.demo && !e.target.matches('button')) { e.preventDefault(); demoPause(!ST.demo_paused); return; }
   const i = parseInt(e.key, 10) - 1; if (i >= 0 && i < TABS.length) selectTab(TABS[i].id);
 });
+/** Tab change: the marker runs along the bar to the new tab and the content follows from the same side. The content is never blank, so nothing flashes. */
+let TABANIM = [];
+function slideTab(from, to) {
+  TABANIM.forEach(a => a.cancel()); TABANIM = [];
+  if (!from || !to || from === to || CALM.matches || document.hidden) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), dir = b.left > a.left ? 1 : -1, ease = 'cubic-bezier(.2,.8,.2,1)';
+  const bar = document.createElement('i'); bar.className = 'tabrun'; bar.style.cssText = `left:${b.left}px;top:${b.bottom - 2}px;width:${b.width}px`; document.body.appendChild(bar);
+  const run = bar.animate([{transform: `translateX(${a.left - b.left}px) scaleX(${a.width / b.width})`}, {transform: 'none'}], {duration: 200, easing: ease});
+  run.onfinish = run.oncancel = () => bar.remove();
+  const p = document.querySelector('.panel.active');
+  TABANIM = [run, p.animate([{transform: `translateX(${dir * 14}px)`, opacity: .55}, {transform: 'none', opacity: 1}], {duration: 200, easing: ease})];
+}
 function selectTab(id) {
+  const was = document.querySelector('.tab.active');
   ACTIVE = id; store.set('tab', id); history.replaceState(null, '', '#' + id);
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.dataset.panel === id));
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.id === id));
+  slideTab(was, document.querySelector('.tab.active'));
 }
 selectTab(ACTIVE);
 

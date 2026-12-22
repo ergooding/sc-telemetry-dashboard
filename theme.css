@@ -549,14 +549,15 @@ body.l2all .sect{color:var(--dim);font-size:9px;letter-spacing:2px;text-transfor
 .ppact{display:flex;gap:8px;align-items:center;margin-bottom:6px}.ppact .go{border-color:var(--ok);color:var(--ok);font-weight:600;padding:6px 14px}#ppd .cmphead,#ppd .cmprow{grid-template-columns:104px 1fr 1fr 52px;gap:10px}
 #ppd h4{margin:12px 0 4px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);font-weight:500}.ppfx>div{display:grid;grid-template-columns:1fr auto 70px;gap:10px;font-size:12px;padding:2px 0;border-bottom:1px solid rgba(15,49,64,.6)}.ppfx span{color:var(--dim)}.ppfx em{font-style:normal;text-align:right;font-weight:600}
 .ppmore{margin:8px 0;padding:5px 12px;border:1px dashed #17445a;background:none;color:var(--acc);font:inherit;font-size:12px;cursor:pointer}
+main{overflow-x:clip}.tabrun{position:fixed;height:2px;background:var(--acc);box-shadow:0 0 8px var(--acc);transform-origin:0 0;pointer-events:none;z-index:20}
 /* motion: readings arrive twice a second, so moving parts glide for half a second and states cross-fade. Numbers and flashing warnings are never delayed. */
-@keyframes appear{from{opacity:0}}@keyframes panin{from{opacity:0;transform:translateY(5px)}}
+@keyframes appear{from{opacity:0}}
 @media(prefers-reduced-motion:no-preference){
 .slide{transition:transform .5s linear}
 .seg,.hullshape{transition:stroke .3s,fill .3s,opacity .3s}.bseg,.eng{transition:fill .3s}
 .mark{transition:d .5s linear}.bpeak{transition:x .5s linear}.bar>i{transition:width .5s linear}
 .tile,.pw,.pill,.lamp,.bdg,.card{transition:color .25s,background-color .25s,border-color .25s,opacity .25s}
 .lamp i{transition:background-color .25s,box-shadow .25s}
-.panel.active{animation:panin .18s ease-out}
+.tab{transition:color .15s}
 #c-pre:not([hidden]),#c-pin:not([hidden]),.cmpm.on,.cmpm.open{animation:appear .2s ease-out}
 }
