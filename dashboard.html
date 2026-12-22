@@ -217,7 +217,32 @@ const lvl = (f, lowBad = true) => lowBad ? (f < .15 ? 'bad' : f < .4 ? 'warn' : 
 const kv = rows => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join('')}</div>`;
 const dur = s => { s = Math.max(0, Math.ceil(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const dist = m => m == null ? '—' : m < 1000 ? num(m) + ' m' : m < 1e6 ? num(m / 1e3, 1) + ' km' : m < 1e9 ? num(m / 1e6, 2) + ' Mm' : num(m / 1e9, 2) + ' Gm';
-const card = (id, title, body) => { $(id).innerHTML = `<h2>${title}</h2>${body}`; };
+/** Update an element to match new HTML by changing only what differs. Rebuilding it would restart every animation and drop hover states twice a second. */
+function setHTML(el, html) {
+  if (el._html === html) return; el._html = html;
+  const t = document.createElement('template'); t.innerHTML = html; morphKids(el, t.content);
+}
+function morphKids(a, b) {
+  const want = [...b.childNodes], have = [...a.childNodes];
+  want.forEach((n, i) => {
+    const o = have[i];
+    if (!o) a.appendChild(n);
+    else if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) a.replaceChild(n, o);
+    else if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+    else { morphAttrs(o, n); morphKids(o, n); }
+  });
+  for (let i = want.length; i < have.length; i++) have[i].remove();
+}
+function morphAttrs(o, n) {
+  const beat = o.classList.contains('ecgline') && n.classList.contains('ecgline');
+  if (beat) {   // a new duration would make the line jump, so change the speed of the running animation instead
+    const an = o.getAnimations()[0], r = parseFloat(o.style.animationDuration) / parseFloat(n.style.animationDuration);
+    if (an && r > 0 && isFinite(r) && Math.abs(an.playbackRate - r) > .02) an.updatePlaybackRate(r);
+  }
+  for (const {name, value} of [...n.attributes]) if (!(beat && name === 'style') && o.getAttribute(name) !== value) o.setAttribute(name, value);
+  for (const {name} of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
+}
+const card = (id, title, body) => setHTML($(id), `<h2>${title}</h2>${body}`);
 const none = t => `<div class="empty">${t}</div>`;
 const pill = (label, on, state, act = '') => `<span class="pill ${state ?? (on ? 'on' : 'off')}"${act}>${label}</span>`;
 
@@ -486,11 +511,11 @@ function render() {
   const fps = g('game.debug.fps');
   $('hperf').textContent = fps != null ? `${num(fps)} fps · ${num(g('game.debug.network.ping_ms'))} ms ping · VRAM ${num(g('game.debug.vram.used_mb'))}/${num(g('game.debug.vram.budget_mb'))} MB${g('game.debug.shard_name') ? ' · ' + g('game.debug.shard_name') : ''}` : '';
   $('hframes').textContent = `frames ${ST.frames ?? 0}`;
-  $('hsrv').innerHTML = ST.connected ? serverLamp() : '';
+  setHTML($('hsrv'), ST.connected ? serverLamp() : '');
   if (document.activeElement !== $('arm-min') && ST.arm_minutes != null) $('arm-min').value = String(ST.arm_minutes);
   $('harm').className = 'harm' + (ARMED && CONTROL ? ' on' : ''); $('harm').textContent = !CONTROL ? 'controls off' : ARMED ? 'controls armed' : 'controls disarmed'; $('harm').disabled = !CONTROL;
   document.body.classList.toggle('demo', !!ST.demo); if (!$('demotog').disabled) $('demotog').checked = !!ST.demo;
-  $('demobar').innerHTML = ST.demo ? `<span class="dtxt">DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}${ST.demo_paused ? ' · PAUSED' : ''}) · personal details replaced · nothing is sent to the game</span><button onclick="demoPause(${!ST.demo_paused})">${ST.demo_paused ? '▶ resume' : '⏸ pause'}</button><button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '';
+  setHTML($('demobar'), ST.demo ? `<span class="dtxt">DEMO MODE · replaying a recorded session (${esc(ST.demo)}${ST.demo_pos != null ? ' · ' + Math.round(ST.demo_pos * 100) + '%' : ''}${ST.demo_paused ? ' · PAUSED' : ''}) · personal details replaced · nothing is sent to the game</span><button onclick="demoPause(${!ST.demo_paused})">${ST.demo_paused ? '▶ resume' : '⏸ pause'}</button><button onclick="post('/api/demo',{on:false}).then(()=>setTimeout(setPoll,500))">stop demo</button>` : '');
   document.body.classList.toggle('dpaused', !!(ST.demo && ST.demo_paused));
 
   const inVeh = has('vehicle.');
