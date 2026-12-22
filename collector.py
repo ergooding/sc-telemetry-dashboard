@@ -8,7 +8,8 @@ Connects to the game's local GameTelemetryService, diffs consecutive frames and 
 to a JSONL file, and serves them on a local-only HTTP page for browsing.
 
 Passphrase: set SC_TELEMETRY_PASSPHRASE, or pass --passphrase-file. It is never logged or written.
-Telemetry stays on this PC (HTTP binds 127.0.0.1). This tool only reads; it never triggers game actions.
+Telemetry stays on this PC (HTTP binds 127.0.0.1). Game actions are only ever sent for a click or a press of a
+MIDI control the player has mapped, one action each, and only while controls are armed. Telemetry never triggers one.
 """
 import argparse
 import re
@@ -30,9 +31,12 @@ import grpc  # noqa: E402
 from google.protobuf.internal import decoder, encoder  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 import hangar  # noqa: E402
+from joysticks import Joysticks  # noqa: E402
 from ledger import Ledger
+from midi import Midi  # noqa: E402
 from settings import Settings  # noqa: E402
 from uex_cache import UexCache  # noqa: E402
+import vjoy  # noqa: E402
 from wiki_cache import WikiCache  # noqa: E402
 
 SECTIONS = ("vehicle", "weapons", "actor", "turret", "force_feedback", "game")
@@ -99,6 +103,8 @@ class Store:
         self.hangar = None
         self.ledger = None
         self.settings = None
+        self.midi = None
+        self.sticks = None
         self.streams = None
         self.md = ()
         self.control_enabled = True
@@ -293,6 +299,14 @@ def save_actions(store):
         (HERE / "data" / "actions.json").write_text(json.dumps(store.actions), encoding="utf-8")
     except OSError:
         pass
+
+
+def saved_actions():
+    """The action list from the last live session, so controls can be mapped while the game is off."""
+    try:
+        return json.loads((HERE / "data" / "actions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
 
 
 def demo_files(out_dir):
@@ -530,18 +544,18 @@ def arm_deadline(store):
 ALLOWED_HOSTS = {"127.0.0.1:%d", "localhost:%d"}
 
 
-def do_trigger(store, action, hold_ms):
-    """Press one allowlisted game action. Only ever called from an explicit UI click."""
+def do_trigger(store, action, hold_ms, source="click"):
+    """Press one allowlisted game action. Only ever called for a click or a press of a mapped MIDI control."""
     if not store.control_enabled:
         return 403, {"error": "controls disabled (started with --read-only)"}
     if time.time() > store.armed_until:
         return 403, {"error": "controls are not armed"}
-    known = {a["name"]: a for a in store.actions}
-    if action not in known:
-        return 400, {"error": f"unknown action {action!r}"}
     stub = store.stub
     if stub is None or not store.status.get("connected"):
         return 503, {"error": "demo mode: nothing is sent to the game" if store.status.get("demo") else "not connected to the game"}
+    known = {a["name"]: a for a in store.actions}
+    if action not in known:
+        return 400, {"error": f"unknown action {action!r}"}
     hold = int(hold_ms or 0)
     if hold and not known[action]["holdable"]:
         return 400, {"error": "action is not holdable"}
@@ -551,12 +565,49 @@ def do_trigger(store, action, hold_ms):
     try:
         resp = stub.TriggerGameAction(api_pb2.TriggerGameActionRequest(**kwargs), metadata=store.md, timeout=5)
     except grpc.RpcError as e:
-        store.emit("action", action=action, hold_ms=hold or None, status="RPC_ERROR", message=e.code().name)
+        store.emit("action", action=action, hold_ms=hold or None, source=source, status="RPC_ERROR", message=e.code().name)
         return 502, {"error": e.code().name, "detail": (e.details() or "")[:200]}
     status = api_pb2.TriggerGameActionStatus.Name(resp.status).replace("TRIGGER_GAME_ACTION_STATUS_", "")
     store.armed_until = arm_deadline(store)  # activity keeps the session armed
-    store.emit("action", action=action, hold_ms=hold or None, status=status, message=resp.message)
+    store.emit("action", action=action, hold_ms=hold or None, source=source, status=status, message=resp.message)
     return 200, {"status": status, "message": resp.message}
+
+
+def midi_op(store, body):
+    m, op = store.midi, body.get("op")
+    if m is None:
+        return {"error": "MIDI is off (--no-midi)"}, 400
+    try:
+        if op == "connect":
+            ok = m.connect(str(body.get("device") or "")[:120])
+            return ({"ok": True} if ok or not body.get("device") else {"error": m.error or "that device is not plugged in"}), 200
+        if op == "learn":
+            m.learn(bool(body.get("on")))
+        elif op == "save":
+            return {"ok": True, "map": m.save_map(body.get("map"))}, 200
+        elif op == "delete":
+            m.delete_map(str(body.get("id") or ""))
+        elif op == "import":
+            if not isinstance(body.get("config"), dict) or not isinstance(body["config"].get("mappings"), list):
+                return {"error": "that is not a translation_config.json from SC MIDI Translator"}, 400
+            return {"ok": True, "added": m.import_old(body["config"])}, 200
+        elif op == "vjoy":
+            m.vjoy.configure(bool(body.get("on")), body.get("id") or m.vjoy.id)
+            with m.lock:
+                m.save()
+        elif op in ("vjoy_enable", "vjoy_disable"):
+            if op == "vjoy_disable":
+                m.vjoy.configure(False, m.vjoy.id)  # let go first, or Windows calls it "in use"
+                with m.lock:
+                    m.save()
+            r = vjoy.set_windows_device(op == "vjoy_enable")
+            m.vjoy.retry()
+            return r, 200
+        else:
+            return {"error": "unknown request"}, 400
+    except (ValueError, TypeError, AttributeError) as e:
+        return {"error": str(e) or "bad request"}, 400
+    return {"ok": True}, 200
 
 
 def make_handler(store, port):
@@ -583,7 +634,7 @@ def make_handler(store, port):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif u.path in ("/theme.css", "/widgets.js"):
+            elif u.path in ("/theme.css", "/widgets.js", "/controls.js"):
                 body = (HERE / u.path[1:]).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/css; charset=utf-8" if u.path.endswith(".css") else "text/javascript; charset=utf-8")
@@ -602,7 +653,26 @@ def make_handler(store, port):
                 with store.lock:
                     self._json(dict(sorted(store.stats.items(), key=lambda kv: -kv[1]["n"])))
             elif u.path == "/api/actions":
-                self._json(store.actions)
+                self._json(store.actions or (saved_actions() if q.get("saved") else []))
+            elif u.path == "/api/midi":
+                self._json(store.midi.view() if store.midi else {"off": True})
+            elif u.path == "/api/vjoy":
+                self._json({"windows": vjoy.windows_state()})
+            elif u.path == "/api/joysticks":
+                self._json(store.sticks.status())
+            elif u.path == "/api/sticks":
+                try:
+                    self._json(store.sticks.sticks(q.get("file") or ""))
+                except (ValueError, OSError, SyntaxError) as e:  # ParseError is a SyntaxError
+                    self._json({"state": "error", "error": "could not read that layout: " + str(e)[:120]})
+            elif re.fullmatch(r"/stickmaps/[a-z0-9_]+\.jpg", u.path) and (HERE / u.path[1:]).is_file():
+                body = (HERE / u.path[1:]).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "max-age=86400")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             elif u.path == "/api/specs":
                 if store.wiki is None:
                     self._json({"state": "disabled"})
@@ -675,6 +745,16 @@ def make_handler(store, port):
                 store.prefs.save()
                 store.emit("conn", state="controls_armed" if body.get("on") else "controls_disarmed")
                 return self._json({"armed": time.time() < store.armed_until})
+            if u.path == "/api/midi":
+                return self._json(*midi_op(store, body))
+            if u.path == "/api/joysticks":
+                try:
+                    if "want" in body:
+                        store.sticks.set_want(body["want"])
+                        return self._json({"ok": True})
+                    return self._json(store.sticks.fix(str(body.get("fix") or "")))
+                except (ValueError, OSError) as e:
+                    return self._json({"error": str(e)[:200]}, 400)
             if u.path == "/api/specs/refresh":
                 if store.wiki is None:
                     return self._json({"error": "wiki disabled"}, 400)
@@ -741,10 +821,11 @@ def main():
     ap.add_argument("--http-port", type=int, default=8650)
     ap.add_argument("--out-dir", default=str(HERE / "data"))
     ap.add_argument("--read-only", action="store_true", help="disable the control endpoints entirely")
+    ap.add_argument("--no-midi", action="store_true", help="do not open any MIDI device or vJoy")
     ap.add_argument("--no-wiki", action="store_true", help="never contact api.star-citizen.wiki")
     ap.add_argument("--no-uex", action="store_true", help="never contact api.uexcorp.uk (shop prices)")
     ap.add_argument("--game-dir", default=r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE",
-                    help="only build_manifest.id is read from here, to compare the game build with the wiki data version")
+                    help="read for the game build, joystick order and control layouts")
     ap.add_argument("--demo", nargs="?", const="latest", metavar="FILE", help="replay a recorded session (data/frames-*.bin) instead of connecting to the game")
     ap.add_argument("--capture", action="store_true", help="also record raw frames (~tens of MB/hour)")
     args = ap.parse_args()
@@ -774,6 +855,11 @@ def main():
     if store.control_enabled and store.prefs.armed:
         store.armed_until = arm_deadline(store)  # armed state is remembered between runs
     store.out_dir = out
+    store.sticks = Joysticks(out / "joysticks.json", args.game_dir, HERE / "stickmaps")
+    if not args.no_midi:
+        store.midi = Midi(out / "midi.json", lambda a, h: do_trigger(store, a, h, "midi"), vjoy.VJoy(allowed=store.control_enabled),
+                          actions=lambda: store.actions or saved_actions())
+        store.midi.start(stop)
     ThreadingHTTPServer.request_queue_size = 64  # the default of 5 refuses connections when the page sends a burst
     srv = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(store, args.http_port))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -809,6 +895,9 @@ def main():
         pass
     store.streams.stop()
     stop.set()
+    if store.midi:
+        store.midi.close()
+        store.midi.vjoy.configure(False, store.midi.vjoy.id)
     srv.shutdown()
     store.fh.close()
 

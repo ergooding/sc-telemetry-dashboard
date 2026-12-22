@@ -5,6 +5,8 @@ __pycache__/
 config/
 data/
 cache/
+# manufacturer artwork for the stick maps: not ours to redistribute
+stickmaps/*.jpg
 run_out.txt
 run_err.txt
 # generated from the SDK's .proto files by gen_proto.ps1 (kept out so CIG-licensed material is not redistributed here)

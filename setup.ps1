@@ -16,6 +16,9 @@ if (-not (Test-Path .venv)) { & cmd /c "$py -m venv .venv"; if ($LASTEXITCODE) {
 & .\.venv\Scripts\python.exe -m pip install --quiet --upgrade pip
 & .\.venv\Scripts\python.exe -m pip install --quiet -r requirements.txt grpcio-tools
 if ($LASTEXITCODE) { Fail 'Could not install the libraries. Check your internet connection and try again.' }
+# optional: MIDI pedals and vJoy. The dashboard works without them, so a failure here is not an error.
+& .\.venv\Scripts\python.exe -m pip install --quiet --only-binary python-rtmidi -r requirements-midi.txt
+if ($LASTEXITCODE) { Write-Host 'MIDI support could not be installed; everything else works.' -ForegroundColor Yellow }
 
 # 3. the game's protocol definitions come straight from CIG's SDK (covered by their terms: free, non-commercial, Star Citizen only)
 if (-not (Test-Path gen\sc\game\telemetry\v1\api_pb2.py)) {
