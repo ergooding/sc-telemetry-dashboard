@@ -758,6 +758,7 @@ def main():
     if store.control_enabled and store.prefs.armed:
         store.armed_until = arm_deadline(store)  # armed state is remembered between runs
     store.out_dir = out
+    ThreadingHTTPServer.request_queue_size = 64  # the default of 5 refuses connections when the page sends a burst
     srv = ThreadingHTTPServer(("127.0.0.1", args.http_port), make_handler(store, args.http_port))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=stale_watch, args=(store, stop), daemon=True).start()
