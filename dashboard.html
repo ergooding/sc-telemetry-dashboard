@@ -1543,27 +1543,77 @@ function perShot(it) {
   return {v: (it.alpha || 0) / pel, pel, type, unsure: scat && !it.pellets};
 }
 let ATGT = store.get('atgt') || '', ANUM = +store.get('anum') || 0; const ADEF = {};   // deflection to compare with: a ship class, 'num' (typed in) or '' = the ship on screen
-function setATgt(v) { ATGT = v; store.set('atgt', v); renderPlanner(); if (v === 'num') { const i = $('anum'); if (i) i.focus(); } }
-function setANum(v) { ANUM = Math.max(0, +v || 0); store.set('anum', ANUM); renderPlanner(); }
+let TARGETS = null, TGAT = 0;
+/** Every ship's armour figures. Loaded once; asks again while the collector is still fetching the list. */
+function loadTargets() {
+  if (TARGETS || Date.now() - TGAT < 5000) return; TGAT = Date.now();
+  fetch('/api/targets').then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.state === 'ok') { TARGETS = j.ships; if (HVIEW !== 'summary' && !tgBusy()) renderPlanner(); } else if (j && j.state === 'fetching') setTimeout(loadTargets, 5100);
+  }).catch(() => {});
+}
+const tgBusy = () => document.activeElement && document.activeElement.id === 'atin';
+const tgShips = () => TARGETS || [...HG.ships, ...(HG.cached || [])].map(s => ({class_name: s.class_name, name: s.name || s.class_name, full: s.name}));
+const tgOf = () => ATGT === 'num' ? {name: 'rating ' + num(ANUM)} : tgShips().find(s => s.class_name === ATGT) || null;
+function setATgt(v) { ATGT = v; store.set('atgt', v); renderPlanner(); }
+/** The target box takes a ship name, part of one, or a plain number. */
+function typeTgt(el) {
+  const q = el.value.trim().toLowerCase(); el.blur(); if (!q) return setATgt('');
+  if (/^\d+$/.test(q)) { ANUM = +q; store.set('anum', ANUM); return setATgt(ANUM ? 'num' : ''); }
+  const all = tgShips(), n = s => [s.name, s.full].map(x => String(x || '').toLowerCase());
+  const hit = all.find(s => n(s).includes(q)) || all.find(s => n(s).some(x => x.startsWith(q))) || all.find(s => n(s).some(x => x.includes(q)));
+  if (!hit) { ctxToast(`No ship called "${el.value.trim()}"`); return renderPlanner(); }
+  setATgt(hit.class_name);
+}
 function deflectOf(cls) {   // {physical, energy}, null = none known, undefined = still loading
   if (cls === 'num') return ANUM ? {physical: ANUM, energy: ANUM} : null;
   if (!cls || cls === SEL) return PL && PL.armor && PL.armor.deflect || null;
+  const t = TARGETS && TARGETS.find(s => s.class_name === cls); if (t) return t.deflect;
   if (!(cls in ADEF)) { ADEF[cls] = undefined; fetch('/api/planner?class=' + encodeURIComponent(cls)).then(r => r.json()).then(j => { if (j.state === 'fetching') { setTimeout(() => { delete ADEF[cls]; renderPlanner(); }, 4000); return; } ADEF[cls] = j.armor && j.armor.deflect || null; renderPlanner(); }).catch(() => { ADEF[cls] = null; }); }
   return ADEF[cls];
 }
+/** true / false = one shot is above / not above the target's rating, null = cannot tell */
+function beats(it) { const s = perShot(it), d = deflectOf(ATGT), lim = d && d[s.type]; return lim == null || s.unsure || !s.v ? null : s.v > lim; }
 /** One chip per kind of gun: damage of a single shot, and whether it gets over the chosen ship's deflection rating. */
 function alphaStrip(items) {
-  const m = new Map(); for (const {it} of items) { if (!it.alpha) continue; const e = m.get(it.name) || {it, n: 0}; e.n++; m.set(it.name, e); }
+  loadTargets();
+  const m = new Map(); for (const {sp, it} of items) { if (!it.alpha) continue; const e = m.get(it.name) || {it, sp, n: 0}; e.n++; m.set(it.name, e); }
   if (!m.size) return '';
-  const ships = [...HG.ships, ...(HG.cached || [])].filter(s => s.class_name !== SEL), nameOf = c => (ships.find(s => s.class_name === c) || {}).name || c;
-  const tgt = ATGT === 'num' || ships.some(s => s.class_name === ATGT) ? ATGT : '', d = deflectOf(tgt), own = (PL && PL.name) || 'this ship';
-  const chips = [...m.values()].map(e => ({...e, s: perShot(e.it)})).sort((a, b) => b.s.v - a.s.v).map(({it, n, s}) => {
-    const lim = d && d[s.type], ty = DMGN[s.type] || s.type, over = lim != null && !s.unsure ? s.v > lim : null;
-    const why = s.unsure ? 'Listed damage is all pellets together; the damage of one pellet is not loaded yet, so it is not compared.' : lim == null ? `No ${ty.toLowerCase()} deflection rating to compare with.` : `${num(s.v)} per ${s.pel > 1 ? 'pellet' : 'shot'} against a rating of ${num(lim)}: ${over ? 'above' : 'not above'} it.`;
-    return `<span class="ach ${over == null ? '' : over ? 'ok' : 'bad'}" title="${esc(why)}">${wIcon(weaponInfo(it.class_name).type)}<i>${esc(it.name)}${n > 1 ? ' ×' + n : ''}</i><b>${num(s.v)}</b><small>${s.unsure ? 'all pellets' : s.pel > 1 ? `per pellet · ${s.pel} pellets` : ty}</small>${over == null ? '' : `<em>${over ? 'over ' : 'under '}${num(lim)}</em>`}</span>`;
+  const T = tgOf(), d = deflectOf(ATGT);
+  const chips = [...m.values()].map(e => ({...e, s: perShot(e.it)})).sort((a, b) => b.s.v - a.s.v).map(({it, sp, n, s}) => {
+    const lim = d && d[s.type], ty = DMGN[s.type] || s.type, over = beats(it);
+    const why = s.unsure ? 'Listed damage is all pellets together; the damage of one pellet is not loaded yet, so it is not compared.' : lim == null ? `No ${ty.toLowerCase()} deflection rating to compare with.` : `${num(s.v)} per ${s.pel > 1 ? 'pellet' : 'shot'} against a rating of ${num(lim)}. ` + (over ? 'Gets through full-health armour.' : 'Bounces off full-health armour. Player tests say the rating drops as armour is worn down, and that turrets and thrusters can still be damaged. Click for guns that get through.');
+    return `<button class="ach ${over == null ? '' : over ? 'ok' : 'bad'}" title="${esc(why)}" onclick="openPick('${sp.port_id}')${over === false ? ";ppFilter('type','');ppFilter('beats',1)" : ''}">${wIcon(weaponInfo(it.class_name).type)}<i>${esc(it.name)}${n > 1 ? ' ×' + n : ''}</i><b>${num(s.v)}</b><small>${s.unsure ? 'all pellets' : s.pel > 1 ? `per pellet · ${s.pel} pellets` : ty}</small>${over == null ? '' : `<em>${over ? 'gets through' : 'bounces'} · ${num(lim)}</em>`}</button>`;
   }).join('');
+  const facts = !d ? (d === undefined ? 'loading…' : 'no rating listed') : [d.physical && `physical ${num(d.physical)}`, d.energy && ATGT !== 'num' && `energy ${num(d.energy)}`, T && T.armor_hp && `armour ${num(T.armor_hp)}`, T && T.shield_hp && `shields ${num(T.shield_hp)}`].filter(Boolean).join(' · ');
   return `<div class="ashot"><span class="alab" title="Damage of one shot from one gun. The alpha tile above adds up every gun; deflection is compared with each shot on its own.">Alpha per shot</span>${chips}
-    <label class="avs" title="Deflection ratings come from the wiki. How the game applies them is not documented there, so treat this as a guide.">vs deflection of <select onchange="setATgt(this.value)"><option value="">${esc(own)}</option>${ships.map(s => `<option value="${esc(s.class_name)}"${tgt === s.class_name ? ' selected' : ''}>${esc(s.name || s.class_name)}</option>`).join('')}<option value="num"${tgt === 'num' ? ' selected' : ''}>a number…</option></select>${tgt === 'num' ? `<input id="anum" type="number" min="0" value="${ANUM || ''}" placeholder="e.g. 100" onchange="setANum(this.value)">` : `<small>${d === undefined ? 'loading…' : d ? Object.entries(d).map(([k, v]) => `${(DMGN[k] || k).toLowerCase()} ${num(v)}`).join(' · ') : 'no rating listed'}</small>`}</label></div>`;
+    <label class="avs" title="Pick any ship, or type a deflection rating. Ratings come from the wiki; a shot at or below the rating is deflected by armour at full health.">against <input id="atin" list="atlist" placeholder="this ship · type any ship" value="${esc(T ? T.name : '')}" onfocus="this.select()" onchange="typeTgt(this)" onkeydown="if(event.key==='Enter')this.blur()">${T ? `<button class="avx" title="back to this ship" onclick="setATgt('')">×</button>` : ''}<small>${facts}</small></label>
+    <datalist id="atlist">${tgShips().map(s => `<option value="${esc(s.name)}">${s.deflect ? `physical ${s.deflect.physical || '—'} · energy ${s.deflect.energy || '—'}` : ''}</option>`).join('')}</datalist></div>`;
+}
+const seenLine = (observed, diff) => { const m = new Map(); for (const c of observed) { const n = (catItem(c) || {name: c}).name; m.set(n, (m.get(n) || 0) + 1); }
+  return m.size ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${[...m].map(([n, k]) => (k > 1 ? k + '× ' : '') + esc(n)).join(', ')} ${diff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : ''; };
+/** The unified planner table: every kind of part shares one set of columns, so numbers line up from top to bottom. */
+function planTable() {
+  const N = 4, size = s => 'S' + (s.min === s.max ? s.max : s.min + '–' + s.max);
+  const row = (sp, name, sub, it, st, cells, first) => {
+    const chg = pick(sp) !== sp.stock, d = chg && it && st && first ? delta(first(it) || 0, first(st) || 0) : '';
+    return `<tr class="${chg ? 'chg' : ''}${PSEL === sp.port_id ? ' on' : ''}${isDis(sp.port_id) ? ' dis' : ''}" onclick="pSel('${sp.port_id}')" title="show full stats in the side panel"><td>${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</td><td>${size(sp)}</td><td class="sel${it && it.class ? '' : ' wide'}">${slotSel(sp)}${it && it.class ? `<small class="pcls c-${esc(it.class.toLowerCase())}">${esc(it.class)}</small>` : ''}</td>${cells.map((c, i) => `<td class="p">${c == null ? '' : c}${i ? '' : ' ' + d}</td>`).join('')}<td class="p">${it && it.price ? num(it.price) : '<span class="dim" title="no shop price known">—</span>'}</td></tr>`;
+  };
+  const head = (ic, label, cols) => `<tr class="psec"><th>${HUD.icon(ic, 'mini')}${label}</th><th>size</th><th>part</th>${cols.map(c => `<th class="p">${c}</th>`).join('')}<th class="p">price</th></tr>`;
+  const v = (x, f) => x == null ? '—' : f(x);
+  // guns: the group is only worth showing when it says more than the slot name does
+  const names = PL.spots.map(sp => { const g = tidy(sp.group), l = tidy(sp.label).replace(/^Weapon\s*-\s*/i, ''); return {l, g: g && g.toLowerCase() !== tidy(sp.label).toLowerCase() ? g : ''}; }), seen = {};
+  let h = PL.spots.length ? head('cannon', 'Weapons', ['dps', 'sustained', 'alpha', 'range']) : '';
+  PL.spots.forEach((sp, i) => {
+    const it = catItem(pick(sp)), nm = names[i], k = nm.g + '|' + nm.l, many = names.filter(x => x.g + '|' + x.l === k).length > 1; seen[k] = (seen[k] || 0) + 1;
+    h += row(sp, nm.l + (many ? ' ' + seen[k] : ''), nm.g, it, catItem(sp.stock), it ? [num(it.dps), num(it.sustained), num(it.alpha), v(it.range, x => num(x) + ' m')] : ['—', '—', '—', '—'], x => x.dps);
+  });
+  for (const kind of Object.keys(CKIND)) {
+    const list = (PL.components || []).filter(c => c.type === kind), K = CKIND[kind]; if (!list.length) continue;
+    const pad = Array(N - 1 - K.cols.length).fill(null);
+    h += head(KICON[kind], K.label, [...K.cols.map(c => c[1].replace(/ segments$/i, '').replace(/^Power$/, 'output').replace(/^Distortion tol.*/i, 'dist. tol.')), ...pad.map(() => ''), kind === 'PowerPlant' ? '' : 'power']);
+    for (const c of list) { const it = catItem(pick(c)), s = it && it.s || {}; h += row(c, tidy(c.label), '', it, catItem(c.stock), [...K.cols.map(k => v(s[k[0]], k[2])), ...pad, kind === 'PowerPlant' ? null : it && it.power ? num(it.power) : '—'], x => x.s && x.s[K.cols[0][0]]); }
+  }
+  return `<div class="pcard ptab"><table class="shtab plan uni"><colgroup><col style="width:19%"><col style="width:5%"><col style="width:31%">${'<col style="width:9.5%">'.repeat(N)}<col style="width:7%"></colgroup>${h}</table></div>`;
 }
 const pst = (ic, label, val, d, tip) => `<div class="tile cy pt"${tip ? ` data-tip="${tip}"` : ''}>${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
 function slotSel(sp) {
@@ -1635,8 +1685,9 @@ function drawPick() {
   $('ppk').innerHTML = PPKINDS.filter(([k]) => ppSlots(k).length).map(([k, l, ic]) => { const n = ppPool(k, k === kind ? sp : null).filter(it => ppMatch(k, it, words)).length; return `<button class="${k === kind ? 'on' : ''}${n ? '' : ' nil'}" onclick="ppKind('${k}')">${HUD.icon(ic)}${esc(l)}<small>${n}</small></button>`; }).join('');
   const all = ppPool(kind, sp).map(it => ({i: {name: it.name, buy: it.price}, it})), cols = shCols(kind, null, false), bal = balance();
   $('ppf').innerHTML = (PP.f.type ? `<button class="on" title="show every type of gun that fits" onclick="ppFilter('type','')">only ${esc(PP.f.type)}s ×</button>` : kind === 'Gun' && cur && cur.kind ? `<button title="same type as the gun fitted now" onclick="ppFilter('type',${jsq(cur.kind)})">only ${esc(cur.kind)}s</button>` : '') + cols.filter(c => c.filter).map(c => { const v = [...new Set(all.map(c.get).filter(x => x != null && x !== ''))].sort((a, b) => a > b ? 1 : -1); return v.length > 1 ? `<label>${c.label}<select onchange="ppFilter('${c.id}',this.value)"><option value="">all</option>${v.map(x => `<option value="${esc(x)}" ${String(PP.f[c.id]) === String(x) ? 'selected' : ''}>${c.id === 'size' ? 'S' : ''}${esc(x)}</option>`).join('')}</select></label>` : ''; }).join('')
+    + (kind === 'Gun' && ATGT && deflectOf(ATGT) ? `<button class="${PP.f.beats ? 'on' : ''}" title="only guns whose single shot is above this deflection rating" onclick="ppFilter('beats',${PP.f.beats ? "''" : 1})">gets through ${esc((tgOf() || {name: 'target'}).name)}</button>` : '')
     + `<button class="${PP.f.sold ? 'on' : ''}" title="hide parts with no shop price (loot or crafting only)" onclick="ppFilter('sold',${PP.f.sold ? "''" : 1})">sold in shops</button>` + (bal != null ? `<button class="${PP.f.afford ? 'on' : ''}" title="hide what costs more than your balance" onclick="ppFilter('afford',${PP.f.afford ? "''" : 1})">can afford</button>` : '');
-  let view = all.filter(r => ppMatch(kind, r.it, words) && cols.every(c => !c.filter || !PP.f[c.id] || String(c.get(r)) === String(PP.f[c.id])) && (!(PP.f.sold || PP.f.afford) || r.it.price) && (!PP.f.afford || bal == null || r.it.price <= bal));
+  let view = all.filter(r => ppMatch(kind, r.it, words) && cols.every(c => !c.filter || !PP.f[c.id] || String(c.get(r)) === String(PP.f[c.id])) && (!PP.f.beats || kind !== 'Gun' || beats(r.it)) && (!(PP.f.sold || PP.f.afford) || r.it.price) && (!PP.f.afford || bal == null || r.it.price <= bal));
   const more = PP.f.type ? all.filter(r => ppMatch(kind, r.it, words) && r.it.kind !== PP.f.type).length : 0;
   const sid = PP.sort || (kind === 'Gun' ? 'dps' : CKIND[kind].cols[0][0]), sc = cols.find(c => c.id === sid), val = sc ? sc.get : r => r.it.name.toLowerCase();
   view.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return (x == null) - (y == null) || a.it.name.localeCompare(b.it.name); return (x > y ? 1 : x < y ? -1 : 0) * PP.dir || a.it.name.localeCompare(b.it.name); });
@@ -1747,13 +1798,13 @@ function renderPlannerIcons(mode) {
   const tDraw = statTip('Power drawn', 'Segments used by the shield, cooler, quantum and radar parts listed here (weapons and thrusters also draw power and are not counted). Compare with the segments generated.', brk(cItemsNow(['Shield', 'Cooler', 'QuantumDrive', 'Radar']).map(x => ({name: x.it.name, v: x.it.power || 0})), num), cC.draw, cS.draw, num, `<p class="gline">Generated ${num(cC.gen)} · drawn ${num(cC.draw)} → ${cC.gen - cC.draw >= 0 ? num(cC.gen - cC.draw) + ' spare' : '<span class="badc">' + num(cC.draw - cC.gen) + ' short</span>'}</p>`);
   const tCool = statTip('Cooling segments', 'Cooling the coolers provide, in segments. Components make heat as they run; cooling has to keep up or they overheat.', cs(['Cooler'], 'segs'), cC.cool, cS.cool);
   const tQd = statTip('Quantum speed', 'Top speed of the quantum drive, in million metres per second. Spool-up and cooldown matter too: see the drive\'s own tooltip.', brk(cItemsNow(['QuantumDrive']).map(x => ({name: x.it.name, v: (x.it.s && x.it.s.speed) || 0})), f1), cC.speed, cS.speed, f1);
-  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha total', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
-    (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : ''}${pst('bolt', 'power seg.', num(cC.gen), dl(cC.gen, cS.gen), tGen)}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true), tDraw)}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool), tCool)}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : ''}` : '') +
-    pst('cash', 'cost of changes', cost ? num(cost) : '—', '', tCost) + '</div>' + alphaStrip(wItemsNow());
+  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha total', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
+    (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : ''}${pst('bolt', 'power', num(cC.gen), dl(cC.gen, cS.gen), tGen)}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true), tDraw)}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool), tCool)}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : ''}` : '') +
+    pst('cash', 'change cost', cost ? num(cost) : '—', '', tCost) + '</div>' + alphaStrip(wItemsNow());
   if (mode === 'summary') {
     const ar = PL.armor || null;
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-      (observed.length ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') + (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals (change in Icon view)</div>` : '') + summary +
+      seenLine(observed, obsDiff) + (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals (change in Icon view)</div>` : '') + summary +
       (ar ? `<div class="pcard"><h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures<small>stock figures · % shown is damage the armour stops (shield absorbs more on top)</small></h3>${HUD.armorTiles(ar)}</div>` : '') +
       shoppingList() + `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
@@ -1797,13 +1848,13 @@ function renderPlannerIcons(mode) {
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
   el.innerHTML = head +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-    (observed.length ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') +
-    (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + summary + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? renderPlannerTable(true) : out}</div><aside class="srail">${l2rail}</aside></div>` : out) +
+    seenLine(observed, obsDiff) +
+    (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + summary + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? planTable() : out}</div><aside class="srail">${l2rail}</aside></div>` : out) +
     `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>
       <div class="ctl" style="margin-top:8px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}</details>` +
     `<details class="fine"><summary>About these numbers</summary><div class="empty">Click a tile to change that slot. ✎ marks a change from stock. Stock data is from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) and may differ from your build. DPS is the wiki's per-weapon figure summed: it ignores heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki). Planning only; nothing here changes the game.</div></details>`;
 }
-function renderPlannerTable(asString) {
+function renderPlannerTable() {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
   const sh = HG.ships.find(x => x.class_name === SEL);
   const head = `<h2>Loadout planner · ${esc((PL && PL.name) || (sh && sh.name) || SEL)}</h2>`;
@@ -1840,7 +1891,6 @@ function renderPlannerTable(asString) {
     }).join('') + '</table>';
   }
   const los = LOS.map(l => `<div class="lorow"><b>${esc(l.name)}</b><small>${Object.keys(l.picks).length} changes</small><button onclick="loadLoadout('${l.id}')">load</button><button onclick="post('/api/loadouts/delete',{id:'${l.id}'}).then(()=>{LOADED_FOR='';loadPlanner()})">delete</button></div>`).join('');
-  if (asString) return `<div class="pcard"><table class="shtab plan"><tr><th>hardpoint</th><th>size</th><th>weapon</th><th class="p">dps</th><th class="p">sust.</th><th class="p">alpha</th><th class="p">range</th><th class="p">price</th></tr>${body}</table>${ctab}</div>`;
   el.innerHTML = head +
     `<div class="shmeta"><span>Stock data from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) — may differ from your current build. Planning only; nothing here changes the game.</span></div>` +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +

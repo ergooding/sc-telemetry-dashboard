@@ -622,6 +622,8 @@ def make_handler(store, port):
                     self._json(store.wiki.planner(q.get("class", "")))
             elif u.path == "/api/catalogue":
                 self._json(store.wiki.catalogue(q.get("kind", ""), q.get("size")) if store.wiki else {"state": "disabled", "items": []})
+            elif u.path == "/api/targets":
+                self._json(store.wiki.targets() if store.wiki else {"state": "disabled", "ships": []})
             elif u.path == "/api/weapons":
                 self._json(store.wiki.weapons(q.get("size")) if store.wiki else {"state": "disabled", "items": []})
             elif u.path == "/api/loadouts":

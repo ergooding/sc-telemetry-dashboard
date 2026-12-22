@@ -514,9 +514,9 @@ const HUD = (() => {
       return `<div class="tile ${tone} pt" title="${label}: armour lets ${Math.round(t * 100)}% through${sb ? '; shield absorbs up to ' + Math.round(sb[1] * 100) + '%' : ''}">${icon(ic)}<b>${pct === 0 ? '0%' : (pct > 0 ? '−' : '+') + Math.abs(pct) + '%'}</b><small>${label}</small>${sb && sb[1] ? `<em class="dl">shield ${Math.round(sb[1] * 100)}%</em>` : ''}</div>`;
     }).join('');
     const sg = ar.signal || {}, sig = [['ir', 'IR'], ['em', 'EM'], ['cs', 'Cross-sec.']].filter(([k]) => sg[k] != null)
-      .map(([k, l]) => `<div class="tile ${sg[k] < .95 ? 'ok' : sg[k] > 1.05 ? 'warn' : 'cy'} pt">${icon('radar')}<b>×${(+sg[k]).toFixed(2)}</b><small>${l} signature</small></div>`).join('');
+      .map(([k, l]) => `<span class="${sg[k] < .95 ? 'good' : sg[k] > 1.05 ? 'warnc' : ''}"><i>${l}</i> ×${(+sg[k]).toFixed(2)}</span>`).join('');
     const df = ar.deflect && Object.keys(ar.deflect).length ? `<div class="tile cy pt" title="Per-shot deflection rating from the wiki. The closest figure to alpha resistance; its exact in-game effect is not documented in the data.">${icon('cannon')}<b>${Object.values(ar.deflect).join(' / ')}</b><small>alpha deflect ${Object.keys(ar.deflect).map(k => k.slice(0, 4)).join(' / ')}</small></div>` : '';
-    return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${df}${tl}${sig}</div>`;
+    return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${df}${tl}${sig ? `<div class="tile cy pt sigs" title="How visible the armour makes the ship on radar. Below 1 is stealthier.">${icon('radar')}<b>${sig}</b><small>signatures</small></div>` : ''}</div>`;
   }
 
   // ------------------------------------------------------------------ compare two parts (a = the one being considered, b = what it is measured against)

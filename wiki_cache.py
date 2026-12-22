@@ -312,6 +312,44 @@ class WikiCache:
         self._write(self._items_path(size, kind), {"kind": kind, "v": 2, "size": size, "fetched_at": time.time(), "version": self.default_code(), "items": out})
         self.fail = 0
 
+    def targets(self):
+        """Armour figures of every ship and vehicle, to compare gun damage with. One small list, refreshed weekly."""
+        rec, now = self._read(self.root / "targets.json"), time.time()
+        if (rec is None or now - rec.get("fetched_at", 0) > ITEMS_TTL_S) and "targets" not in self.pending and now >= self.paused_until:
+            self.pending.add("targets")
+            self.q.put(("targets", False))
+        if rec is None:
+            return {"state": "fetching" if "targets" in self.pending else "paused", "ships": []}
+        return {"state": "ok", "fetched_at": rec.get("fetched_at"), "ships": rec.get("ships", [])}
+
+    def _fetch_targets(self):
+        best, page, last = {}, 1, 1
+        while page <= last and page <= 12:
+            status, headers, body = self._http(f"/vehicles?page[size]={ITEM_PAGE}&page[number]={page}")
+            if status != 200:
+                if status != "capped":
+                    self._backoff(status, headers)
+                return
+            try:
+                j = json.loads(body)
+            except ValueError:
+                self.last_error = "unreadable ship list"
+                return
+            for d in j.get("data", []):
+                ar = d.get("armor") or {}
+                df = {k: v for k, v in (ar.get("deflection") or {}).items() if k in ("physical", "energy") and v}
+                cls, name = d.get("class_name") or "", d.get("name")
+                if not df or not name or not CLASS_RE.match(cls) or max(df.values()) >= 1e6:  # showroom copies are indestructible
+                    continue
+                row = {"class_name": cls, "name": name, "full": d.get("game_name") or name, "size": d.get("size_class"), "deflect": df,
+                       "armor_hp": ar.get("health"), "shield_hp": d.get("shield_hp"), "hull_hp": d.get("health")}
+                if name not in best or len(cls) < len(best[name]["class_name"]):  # variants share a name: keep the plain one
+                    best[name] = row
+            last = dig(j, "meta", "last_page", default=1) or 1
+            page += 1
+        self._write(self.root / "targets.json", {"fetched_at": time.time(), "version": self.default_code(), "ships": sorted(best.values(), key=lambda r: r["name"])})
+        self.fail = 0
+
     def refresh(self, cls):
         """Manual re-check (conditional request). Returns (ok, message)."""
         if not CLASS_RE.match(cls or ""):
@@ -431,6 +469,9 @@ class WikiCache:
                 continue
             try:
                 if time.time() < self.paused_until:
+                    continue
+                if cls == "targets":
+                    self._fetch_targets()
                     continue
                 if cls.startswith("items:"):
                     _, kind, size = cls.split(":")
