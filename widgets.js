@@ -194,7 +194,7 @@ const HUD = (() => {
     const speed = qs ? arc({v: clamp(T.v / qmax), text: (T.v / 1e6).toFixed(0), sub: 'Mm/s', label: 'QUANTUM SPEED', size: 178, segs: 44, force: 'ok', markers: c.QREF && c.QREF.speed ? [{at: c.QREF.speed * 1e6 / qmax}] : []})
       : arc({v: clamp(sp / scale), text: compact(kmh), sub: 'km/h', label: 'SPEED', size: 178, segs: 44, force: qt ? 'ok' : (sp / scale > 1 ? 'warn' : 'cy'), markers});
     const alt = g(I + 'altitude'), rad = g(I + 'radar_altitude'), vsi = g(I + 'vertical_speed_indicator');
-    const h2 = g(I + 'hydrogen_fuel'), qf = g(I + 'quantum_fuel');
+    const h2 = c.h2 === undefined ? g(I + 'hydrogen_fuel') : c.h2, qf = g(I + 'quantum_fuel');
     const boost = g(I + 'boost.reserves'), gm = g(I + 'g_meter.current'), gp = g(I + 'g_meter.max');
     const faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
     const pwr = g(V + 'power.shield_generators') !== false;
@@ -209,7 +209,7 @@ const HUD = (() => {
         <div class="subline">${faces.length ? 'SHIELDS' : 'NO SHIELD CONTROLLER'}${g(V + 'shields.level') != null ? ' · ' + Math.round(g(V + 'shields.level') * 100) + '%' : ''}${st && st.shield_hp && g(V + 'shields.level') != null ? ' · ≈ ' + num(g(V + 'shields.level') * st.shield_hp) + ' / ' + num(st.shield_hp) + ' HP' : ''}</div>${SP && SP.state === 'ok' && SP.armor ? `<div class="subline">ARMOUR ${compact(SP.armor.armor_hp)} HP${DMGT.map(([k, l]) => SP.armor.takes && SP.armor.takes[k] != null && Math.abs(SP.armor.takes[k] - 1) > .01 ? ' · ' + l.slice(0, 4).toLowerCase() + ' ' + (SP.armor.takes[k] < 1 ? '−' : '+') + Math.abs(Math.round((1 - SP.armor.takes[k]) * 100)) + '%' : '').join('')}${SP.armor.deflect && Object.keys(SP.armor.deflect).length ? ` <span title="Per-shot deflection rating published by the wiki (physical / energy). It is the closest figure to an alpha-damage threshold; the exact in-game effect is not documented in the data.">· deflect ${Object.entries(SP.armor.deflect).map(([k, v]) => k.slice(0, 4) + ' ' + v).join(' · ')}</span>` : ''}</div>` : ''}${annun(c)}</div>
       <div class="hcol rcol">
         <div class="rtop">
-          <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: 'H₂ FUEL' + (c.SESX && c.SESX.eta.h2 ? ' · ~' + c.SESX.mins(c.SESX.eta.h2.secs) : ''), size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL' + (c.SESX && c.SESX.eta.qf ? ' · ~' + c.SESX.mins(c.SESX.eta.qf.secs) : ''), size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
+          <div class="pair">${arc({v: h2, text: h2 == null ? '—' : Math.round(h2 * 100), sub: '%', label: h2 == null ? 'H₂ · ENGINES OFF' : 'H₂ FUEL' + (c.SESX && c.SESX.eta.h2 ? ' · ~' + c.SESX.mins(c.SESX.eta.h2.secs) : ''), size: 92, segs: 24})}${qf != null ? arc({v: qf, text: Math.round(qf * 100), sub: '%', label: 'QT FUEL' + (c.SESX && c.SESX.eta.qf ? ' · ~' + c.SESX.mins(c.SESX.eta.qf.secs) : c.range != null ? ' · ' + c.rgTxt(c.range) : ''), size: 92, segs: 24}) : arc({v: null, label: 'QT FUEL', size: 92, segs: 24, text: 'N/A'})}</div>
           <div class="rbars">
             <div class="barrow"><span>BOOST${g(I + 'boost.engaged') ? ' <b class="warnc">ENGAGED</b>' : ''}${g(I + 'boost.critical') ? ' <b class="badc">CRITICAL</b>' : ''}</span><span>${boost == null ? '—' : Math.round(boost * 100) + '%'}</span></div>
             ${bar({v: boost, force: g(I + 'boost.engaged') ? 'warn' : undefined, h: 9})}
@@ -230,11 +230,11 @@ const HUD = (() => {
     const tone = {OFF: 'off', IDLE: 'cy', ALIGNING: 'warn', TRAVELING: 'ok', COOLDOWN: 'warn'}[st] || 'off';
     const spool = g(Q + 'spool_ratio'), cal = g(Q + 'calibration_ratio');
     const live = T && !T.ended, mm = v => (v / 1e6).toFixed(1);
-    const dest = g(Q + 'destination.display_name') || (T && T.dest);
+    const dest = g(Q + 'destination.display_name') || (T && T.dest), to = c.tripTo ? c.tripTo(T) : T && T.dest ? {name: T.dest} : null, short = live && c.range != null && T.rem > c.range * 1.1;
     const prog = T && T.total ? clamp(1 - (live ? T.rem : (T.rem ?? 0)) / T.total) : null;
-    const info = T ? `<div class="qt-kv"><div><span>${live ? 'TRAVELING TO' : 'LAST TRIP'}</span><b>${esc(T.dest || '—')}</b></div>
+    const info = T ? `<div class="qt-kv"><div><span>${live ? 'TRAVELING TO' : 'LAST TRIP'}</span><b${to && to.guess ? ' title="The game sent no destination. This is where your tracked contract pointed when the jump began."' : ''}>${to ? (to.guess ? '<small>likely</small> ' : '') + esc(to.name) : '—'}</b></div>
         <div><span>${live ? 'ETA' : 'DURATION'}</span><b>${live ? (T.eta != null ? dur(T.eta) : '—') : dur(T.elapsed)}</b></div>
-        <div><span>${live ? 'REMAINING' : 'DISTANCE'}</span><b>${live ? dist(T.rem) : dist(T.total)}</b></div>
+        <div><span>${live ? 'REMAINING' : 'DISTANCE'}</span><b${short ? ` class="badc" title="Your quantum fuel is good for ${c.rgTxt(c.range)}"` : ''}>${live ? dist(T.rem) : dist(T.total)}</b></div>
         <div><span>SPEED ${live ? 'NOW' : 'PEAK'}</span><b>${live ? (T.v != null ? mm(T.v) : '—') : mm(T.vMax)} Mm/s</b></div></div>
         ${prog != null ? `<div class="qt-prog">${bar({v: live ? prog : 1, segs: 40, h: 8, force: live ? 'ok' : 'cy'})}<small>${Math.round((live ? prog : 1) * 100)}% of ${dist(T.total)}</small></div>` : ''}`
       : `<div class="qt-kv"><div><span>DESTINATION</span><b>${esc(dest || 'none set')}</b></div></div>`;

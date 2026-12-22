@@ -30,6 +30,7 @@ import grpc  # noqa: E402
 from google.protobuf.internal import decoder, encoder  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 import hangar  # noqa: E402
+from ledger import Ledger
 from settings import Settings  # noqa: E402
 from uex_cache import UexCache  # noqa: E402
 from wiki_cache import WikiCache  # noqa: E402
@@ -96,6 +97,7 @@ class Store:
         self.wiki = None
         self.uex = None
         self.hangar = None
+        self.ledger = None
         self.settings = None
         self.streams = None
         self.md = ()
@@ -115,6 +117,11 @@ class Store:
                 s = self.stats.setdefault(ev["path"], {"n": 0})
                 s["n"] += 1
                 s["last"] = ev["new"]
+        if self.ledger:
+            try:
+                self.ledger.feed(ev)
+            except Exception:  # noqa: BLE001 -- bookkeeping must never disturb the stream
+                pass
         return ev
 
     def query(self, after=0, limit=500, q="", types=None):
@@ -606,6 +613,8 @@ def make_handler(store, port):
                 known = {x["class_name"] for x in ships}
                 extra = [c for c in (store.wiki.cached_ships() if store.wiki else []) if c["class_name"] not in known]
                 self._json({"ships": ships, "cached": extra, "current": store.state.get("vehicle.state.class_name")})
+            elif u.path == "/api/ledger":
+                self._json(store.ledger.view() if store.ledger else {"sessions": [], "burn": {}})
             elif u.path == "/api/planner":
                 if store.wiki is None:
                     self._json({"state": "disabled"})
@@ -766,6 +775,9 @@ def main():
         store.wiki = WikiCache(HERE / "cache" / "wiki", game_dir=args.game_dir, emit=store.emit)
         threading.Thread(target=wiki_watch, args=(store, stop), daemon=True).start()
     store.hangar = hangar.Store(Path(args.out_dir))
+    led = Ledger()
+    led.load(out, skip=store.path)
+    store.ledger = led  # attached once the old logs are in, before the game connects
     threading.Thread(target=hangar_watch, args=(store, stop), daemon=True).start()
     if not args.no_uex:
         store.uex = UexCache(HERE / "cache" / "uex", emit=store.emit, token=settings.uex_token)
