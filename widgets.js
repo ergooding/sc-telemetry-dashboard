@@ -498,7 +498,7 @@ const HUD = (() => {
       <span class="cls c-${esc2((it.class || 'x').toLowerCase())}">${esc2(it.class || '?')}</span>${gradePips(it.grade)}</div>
       <div class="cgrid">${cells}${extra}</div>
       <div class="cmeta">${sig.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>
-      ${peers.length > 1 ? `<div class="cnote">bars compare against ${peers.length} size-${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())}s${stock ? '; white tick = stock part' : ''}</div>` : ''}</div>`;
+      ${peers.length > 1 ? `<div class="cnote">bars compare against ${peers.length} size-${it.size} ${esc2(kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())}s${stock ? '; white tick = fitted part' : ''}</div>` : ''}</div>`;
   }
 
 

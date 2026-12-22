@@ -616,3 +616,6 @@ button.ach{font:inherit;font-size:11px;color:var(--fg);cursor:pointer}.avs input
 .tgs.ok{border-left-color:var(--ok)}.tgs.some{border-left-color:var(--warn)}.tgs.bad{border-left-color:var(--bad)}
 #tgn{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:8px;border-top:1px solid #14586d;color:var(--dim);font-size:11px}#tgn [class]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px}#tgn .ok::before{background:var(--ok)}#tgn .some::before{background:var(--warn)}#tgn .bad::before{background:var(--bad)}
 @media(max-width:700px){.tggrid{grid-template-columns:120px minmax(0,1fr)}.tgrow{grid-template-columns:1fr}}
+/* fitted vs planned */
+.ppact.two{flex-wrap:wrap;gap:6px 8px;font-size:12px}.ppact.two span{color:var(--dim);cursor:help}.ppact.two em{font-style:normal;color:var(--ok)}.ppact.two span{min-width:112px}.ppact .br{flex-basis:100%}
+.pdet button.have,.shoplist button.have{border-color:var(--ok);color:var(--ok)}.shoplist button.have{margin-top:8px;background:none;border:1px solid var(--ok);font:inherit;font-size:12px;padding:4px 10px;cursor:pointer}button.lnk{background:none;border:0;padding:0 4px;color:var(--acc);font:inherit;text-decoration:underline;cursor:pointer}

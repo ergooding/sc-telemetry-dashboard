@@ -32,6 +32,7 @@ class Store:
         self.lock = threading.Lock()
         self.ships = self._load("hangar.json", {})
         self.loadouts = self._load("loadouts.json", {})
+        self.fits = self._load("fitted.json", {})
         self._dirty = False
         self._last_save = 0.0
         self._cur = None
@@ -130,6 +131,32 @@ class Store:
                                   "created": self.loadouts.get(lid, {}).get("created", time.time()), "updated": time.time()}
             self._save("loadouts.json", self.loadouts)
             return self.loadouts[lid], None
+
+    def get_fit(self, ship):
+        with self.lock:
+            f = self.fits.get(str(ship), {})
+            return {"ship": ship, "fitted": f.get("fitted", {}), "plan": f.get("plan", {})}
+
+    def save_fit(self, body):
+        """What the player says is fitted to a ship, and what they plan to swap. Slot key -> item class."""
+        ship, clean = str(body.get("ship", "")), {}
+        if not CLASS_RE.match(ship):
+            return None, "need a ship"
+        for part in ("fitted", "plan"):
+            src = body.get(part)
+            if not isinstance(src, dict) or len(src) > 200:
+                return None, "need fitted and plan"
+            for k, v in src.items():
+                if not re.match(r"^[A-Za-z0-9_.\-]{1,160}$", str(k)) or not CLASS_RE.match(str(v)):
+                    return None, "bad slot or part"
+            clean[part] = {str(k): str(v) for k, v in src.items()}
+        with self.lock:
+            if clean["fitted"] or clean["plan"]:
+                self.fits[ship] = {**clean, "updated": time.time()}
+            else:
+                self.fits.pop(ship, None)
+            self._save("fitted.json", self.fits)
+        return {"ok": True}, None
 
     def delete_loadout(self, lid):
         with self.lock:

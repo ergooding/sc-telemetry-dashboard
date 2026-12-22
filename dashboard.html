@@ -1189,7 +1189,7 @@ function renderShops() {
       return ` <span class="fit no" title="${esc(sl.length)} slot${sl.length === 1 ? '' : 's'} of this type on ${esc((PL && PL.name) || 'your ship')}">${fixed ? 'slot is fixed' : 'needs ' + sz}</span><button class="plan" onclick="compareShop('${it0.class_name}')" title="compare with what is equipped (sizes differ)">⇄ compare</button>`;
     }
     const done = f.slots.some(sp => pick(sp) === f.it.class_name), stock = f.slots.some(sp => sp.stock === f.it.class_name);
-    return ` <span class="fit${done ? ' done' : ''}" title="${esc(tidy(f.slots[0].label))}${f.slots.length > 1 ? ' and ' + (f.slots.length - 1) + ' more' : ''}">${stock ? 'stock on ' : done ? '✓ planned on ' : 'fits '}${esc((PL && PL.name) || 'your ship')}</span>${stock ? '' : `<button class="plan" onclick="compareShop('${f.it.class_name}')" title="compare with what is equipped in the matching slot">⇄ compare</button>`}${done || stock ? '' : `<button class="plan" onclick="planItem('${f.it.class_name}')">＋ plan</button>`}`;
+    return ` <span class="fit${done ? ' done' : ''}" title="${esc(tidy(f.slots[0].label))}${f.slots.length > 1 ? ' and ' + (f.slots.length - 1) + ' more' : ''}">${stock ? 'fitted on ' : done ? '✓ planned on ' : 'fits '}${esc((PL && PL.name) || 'your ship')}</span>${stock ? '' : `<button class="plan" onclick="compareShop('${f.it.class_name}')" title="compare with what is equipped in the matching slot">⇄ compare</button>`}${done || stock ? '' : `<button class="plan" onclick="planItem('${f.it.class_name}')">＋ plan</button>`}`;
   };
   let rail = '', railKind = null;
   const statOf = (kind, it) => !it ? null : kind === 'Gun' ? it.dps : (CKIND[kind] && it.s ? it.s[CKIND[kind].cols[0][0]] : null);
@@ -1221,7 +1221,7 @@ function renderShops() {
   const fitMini = name => {
     const f = fitFor(name), it = f ? f.it : itemByName(name), sl = f ? f.slots : slotsOfKind(it); if (!it || !sl.length) return '';
     const done = f && f.slots.some(sp => pick(sp) === it.class_name), stock = f && f.slots.some(sp => sp.stock === it.class_name);
-    return (f ? `<span class="fit${done ? ' done' : ''}">${stock ? 'stock' : done ? 'planned' : 'fits'}</span>` : '') + (stock ? '' : `<button class="plan" onclick="compareShop('${it.class_name}')" title="compare with what is equipped">⇄</button>`) + (f && !done && !stock ? `<button class="plan" onclick="planItem('${it.class_name}')" title="add to plan">＋</button>` : '');
+    return (f ? `<span class="fit${done ? ' done' : ''}">${stock ? 'fitted' : done ? 'planned' : 'fits'}</span>` : '') + (stock ? '' : `<button class="plan" onclick="compareShop('${it.class_name}')" title="compare with what is equipped">⇄</button>`) + (f && !done && !stock ? `<button class="plan" onclick="planItem('${it.class_name}')" title="add to plan">＋</button>` : '');
   };
   const hooks = {rail: '', kind: null, detail: (k, it, nm) => shDetail(k, it, nm), fit: fitMini, vs: vsFitted};
   const smart = (its, k, hasSell, tkey) => { const out = smartTable(its, k, hasSell, tkey, hooks); if (hooks.rail) rail = hooks.rail; railKind = railKind || hooks.kind; return out; };
@@ -1290,11 +1290,18 @@ async function loadPlanner() {
   if (!SEL) return;
   try {
     const t = await (await fetch('/api/planner?class=' + encodeURIComponent(SEL))).text();
-    if (t !== PLKEY) { PLKEY = t; PL = JSON.parse(t); }
+    if (t !== PLKEY) { PLKEY = t; PL = JSON.parse(t); if (LOADED_FOR === SEL) applyFit(); }
     if (PL && PL.state === 'ok') {
       await Promise.all(PL.sizes.map(async sz => { if (WCAT[sz] && WCAT[sz].state === 'ok') return; WCAT[sz] = await (await fetch('/api/weapons?size=' + sz)).json(); }));
       await Promise.all(compPairs().map(async ([k, z]) => { const key = k + ':' + z; if (CCAT[key] && CCAT[key].state === 'ok' && (!CCAT[key].items.length || CCAT[key].items[0].details)) return; CCAT[key] = await (await fetch(`/api/catalogue?kind=${k}&size=${z}`)).json(); }));
-      if (LOADED_FOR !== SEL) { LOADED_FOR = SEL; PICKS = {}; PLNAME = ''; LOS = (await (await fetch('/api/loadouts?ship=' + SEL)).json()).loadouts; }
+      const ship = SEL;
+      if (LOADED_FOR !== ship) {
+        const [lo, fi] = await Promise.all(['loadouts', 'fitted'].map(k => fetch(`/api/${k}?ship=${ship}`).then(r => r.ok ? r.json() : {})));
+        if (SEL !== ship || !PL || PL.state !== 'ok') return;
+        PLNAME = ''; LOS = lo.loadouts || []; FIT = fi.fitted || {}; applyFit();
+        PICKS = {}; for (const [k, sp] of slotKeys()) if (fi.plan && fi.plan[k] && fi.plan[k] !== sp.stock) PICKS[sp.port_id] = fi.plan[k];
+        PLANSAVED = JSON.stringify(planKeyed()); LOADED_FOR = ship;
+      }
     }
   } catch (e) {}
   renderPlanner();
@@ -1332,6 +1339,29 @@ function compTotals(useStock) {
   return t;
 }
 const tidy = t => String(t || '').replace(/^port_?Name/i, '').replace(/^hardpoint_?/i, '').replace(/_/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+// ===== what is really on the ship. sp.factory = the part it is sold with, sp.stock = the part fitted now (factory unless you say otherwise), PICKS = plans =====
+let FIT = {}, PLANSAVED = '';
+/** [stable key, slot] pairs. The wiki's port ids are positions that shift between game versions; type + label + order do not. */
+function slotKeys() {
+  const n = {}; if (!PL || PL.state !== 'ok') return [];
+  return PL.spots.concat(PL.components || []).map(sp => { const k = `${sp.type || 'Gun'}.${sp.group || ''}.${sp.label || ''}`.replace(/[^A-Za-z0-9_.\-]/g, '_').slice(0, 140); n[k] = (n[k] || 0) + 1; return [k + '.' + n[k], sp]; });
+}
+function applyFit() { for (const [k, sp] of slotKeys()) { if (sp.factory === undefined) { sp.factory = sp.stock; sp.factory_name = sp.stock_name; } sp.stock = FIT[k] || sp.factory; sp.stock_name = FIT[k] ? null : sp.factory_name; } }
+const planKeyed = () => Object.fromEntries(slotKeys().filter(([, sp]) => PICKS[sp.port_id] && PICKS[sp.port_id] !== sp.stock).map(([k, sp]) => [k, PICKS[sp.port_id]]));
+async function saveFit() {
+  PLANSAVED = JSON.stringify(planKeyed());
+  try { const r = await post('/api/fitted', {ship: SEL, fitted: FIT, plan: planKeyed()}); if (!r.ok) ctxToast('Could not save: ' + (r.error || 'restart the collector')); } catch (e) { ctxToast('Could not save: the collector is not answering'); }
+}
+/** Record parts as really fitted: {port_id: class}. They become the baseline that plans and totals are compared with. */
+function markFitted(map, what) {
+  const got = gotAll(), left = new Set(got[SEL] || []);
+  for (const [k, sp] of slotKeys()) { const cls = map[sp.port_id]; if (!cls) continue; if (cls === sp.factory) delete FIT[k]; else FIT[k] = cls; delete PICKS[sp.port_id]; left.delete(cls); }
+  got[SEL] = [...left]; store.set('bought', JSON.stringify(got));
+  applyFit(); saveFit(); ctxToast(what || 'Saved as fitted'); renderPlanner(); renderShops();
+}
+const fittedDiff = () => slotKeys().filter(([, sp]) => sp.factory !== undefined && sp.stock !== sp.factory).map(([, sp]) => sp);
+/** Guns the game listed that the fitted list cannot account for (turret guns are often not listed, so missing ones prove nothing). */
+function seenOdd(observed) { const left = PL.spots.map(x => x.stock); return observed.some(c => { const i = left.indexOf(c); if (i < 0) return true; left.splice(i, 1); return false; }); }
 function pick(spot) { return PICKS[spot.port_id] || spot.stock; }
 function setPick(id, cls) { if (cls) PICKS[id] = cls; else delete PICKS[id]; renderPlanner(); }
 function totals(useStock) {
@@ -1468,7 +1498,7 @@ function shoppingList() {
   const miss = none_.map(r => `<div class="slrow">${tick(r)}<b>${nm(r)}</b><span class="dim">no shop in the UEX data</span></div>`).join('');
   const left = P && bal != null ? bal - P.sum : null;
   const sum = P ? `<dl class="plsum"><dt>Total</dt><dd>${num(P.sum)} aUEC</dd>${left == null ? '' : `<dt>Balance</dt><dd class="pii">${num(bal)}</dd><dt>${left >= 0 ? 'Left after' : 'Short by'}</dt><dd class="pii ${left >= 0 ? 'good' : 'badc'}">${num(Math.abs(left))}</dd>`}</dl>` : '';
-  return `<div class="pcard shoplist">${head(todo.length ? todo.length + ' part' + (todo.length === 1 ? '' : 's') + ' to buy' : 'all bought')}${pills}${stops}${miss}${done}${sum}</div>`;
+  return `<div class="pcard shoplist">${head(todo.length ? todo.length + ' part' + (todo.length === 1 ? '' : 's') + ' to buy' : 'all bought')}${pills}${stops}${miss}${done}${sum}<button class="have" onclick="markFitted({...PICKS},'Saved as fitted')" title="you have installed every planned part">✓ I've fitted all of these</button></div>`;
 }
 function itemByName(name) {
   const lc = String(name).toLowerCase(); let it = null;
@@ -1639,7 +1669,7 @@ function alphaStrip(items) {
 const verWarn = () => { const v = ST && ST.data; if (!v || !v.mismatch) return '';
   return `<div class="verwarn" title="Armour, shield and gun figures here, including 'gets through' and 'bounces', describe ${esc(v.wiki)}. They refresh by themselves once the wiki has your version.">${v.behind ? `These figures are from ${esc(v.wiki)}; your game is ${esc(v.game)}. Balance may have changed.` : `These figures are for ${esc(v.wiki)}; your installed game is ${esc(v.game)}.`} <a href="https://erkul.games/calculator" target="_blank" rel="noopener noreferrer">Check on Erkul</a></div>`; };
 const seenLine = (observed, diff) => { const m = new Map(); for (const c of observed) { const n = (catItem(c) || {name: c}).name; m.set(n, (m.get(n) || 0) + 1); }
-  return m.size ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${[...m].map(([n, k]) => (k > 1 ? k + '× ' : '') + esc(n)).join(', ')} ${diff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : ''; };
+  return m.size ? `<div class="observed">${HUD.icon('radar', 'mini')} Seen fitted in flight: ${[...m].map(([n, k]) => (k > 1 ? k + '× ' : '') + esc(n)).join(', ')} ${diff ? '<span class="warnc">· not what your fitted list says</span>' : '<span class="good">· matches your fitted list</span>'}</div>` : ''; };
 /** The unified planner table: every kind of part shares one set of columns, so numbers line up from top to bottom. */
 function planTable() {
   const N = 4, size = s => 'S' + (s.min === s.max ? s.max : s.min + '–' + s.max);
@@ -1709,8 +1739,9 @@ function ppPool(kind, sp) {
   return [...by.values()];
 }
 function ppTargets(it) { const cur = ppSlot(); return ppSlots(PP.kind).filter(sp => sp.max === cur.max && ppFits(sp, it)); }
-function ppFit(cls, all) {
+function ppFit(cls, all, have) {
   const it = catItem(cls), to = all ? ppTargets(it) : [ppSlot()];
+  if (have) { closePick(); return markFitted(Object.fromEntries(to.map(sp => [sp.port_id, cls])), `${it.name} saved as fitted${to.length > 1 ? ' in ' + to.length + ' slots' : ''}`); }
   for (const sp of to) if (cls === sp.stock) delete PICKS[sp.port_id]; else PICKS[sp.port_id] = cls;
   ctxToast(`Planned ${it.name} in ${to.length > 1 ? to.length + ' slots' : tidy(to[0].label)}`); closePick(); renderPlanner(); renderShops();
 }
@@ -1744,13 +1775,14 @@ function drawPick() {
   const cell = (c, r) => { const v = c.get(r), b = base && c.get(base), d = typeof v === 'number' && typeof b === 'number' && c.id !== 'size' ? v - b : 0; return `<td class="p">${c.fmt(v, r)}${Math.abs(d) > .005 ? `<i class="${(d > 0) !== PPLOW.has(c.id) ? 'good' : 'badc'}">${d > 0 ? '+' : '−'}${Math.abs(d) < 10 && d % 1 ? Math.abs(d).toFixed(1) : num(Math.abs(d))}</i>` : ''}</td>`; };
   const th = (id, l, cls) => `<th class="s ${cls}${sid === id ? ' on' : ''}" onclick="ppSort('${id}')">${l}${sid === id ? (PP.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
   const box = $('ppl'), top = box.scrollTop;
-  box.innerHTML = `<table class="shtab smart"><thead><tr>${th('name', 'part', 'nm')}${cols.map(c => th(c.id, c.label, 'p')).join('')}</tr></thead><tbody>${view.map(r => `<tr class="${sel === r.it ? 'on' : ''}" onclick="ppSet('sel','${r.it.class_name}')" ondblclick="ppFit('${r.it.class_name}',${PP.bulk})"><td class="nm">${esc(r.it.name)}${cur && r.it.class_name === cur.class_name ? '<span class="fit done">fitted now</span>' : ''}${r.it.class_name === sp.stock ? '<span class="fit">stock</span>' : ''}<small>${esc(/^unknown/i.test(r.it.maker || '') ? '' : r.it.maker || '')}</small></td>${cols.map(c => cell(c, r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="dim">Nothing that fits this slot matches. Counts above show other kinds of part that do.</td></tr>`}</tbody></table>${more ? `<button class="ppmore" onclick="ppFilter('type','')">show ${more} more of other types${words.length ? ' that match' : ''}</button>` : ''}`;
+  box.innerHTML = `<table class="shtab smart"><thead><tr>${th('name', 'part', 'nm')}${cols.map(c => th(c.id, c.label, 'p')).join('')}</tr></thead><tbody>${view.map(r => `<tr class="${sel === r.it ? 'on' : ''}" onclick="ppSet('sel','${r.it.class_name}')" ondblclick="ppFit('${r.it.class_name}',${PP.bulk})"><td class="nm">${esc(r.it.name)}${r.it.class_name === sp.stock ? '<span class="fit done">fitted now</span>' : cur && r.it.class_name === cur.class_name ? '<span class="fit">planned</span>' : ''}${r.it.class_name === sp.factory && sp.factory !== sp.stock ? '<span class="fit">factory</span>' : ''}<small>${esc(/^unknown/i.test(r.it.maker || '') ? '' : r.it.maker || '')}</small></td>${cols.map(c => cell(c, r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="dim">Nothing that fits this slot matches. Counts above show other kinds of part that do.</td></tr>`}</tbody></table>${more ? `<button class="ppmore" onclick="ppFilter('type','')">show ${more} more of other types${words.length ? ' that match' : ''}</button>` : ''}`;
   box.scrollTop = top;
   if (!sel) { $('ppd').innerHTML = ''; return; }
-  const isCur = cur && sel.class_name === cur.class_name, vs = isCur ? catItem(sp.stock) : cur, tg = ppTargets(sel);
+  const isCur = cur && sel.class_name === cur.class_name, isFit = sel.class_name === sp.stock, vs = isCur && !isFit ? catItem(sp.stock) : isCur ? catItem(sp.factory) : cur, tg = ppTargets(sel);
   const fact = [sel.maker && !/^unknown/i.test(sel.maker) ? sel.maker : '', sel.kind && kind === 'Gun' ? sel.kind : '', (sel.dmg_types || []).map(x => DMGN[x] || x).join(' + ') + ((sel.dmg_types || []).length ? ' damage' : ''), sel.mass ? num(sel.mass) + ' kg' : '', sel.em ? 'EM ' + num(sel.em) : '', sel.ir ? 'IR ' + num(sel.ir) : ''].filter(Boolean).join(' · ');
-  $('ppd').innerHTML = `<div class="ppact">${isCur && !PP.bulk ? '<span class="dim">This part is fitted now</span>' : `<button class="go" onclick="ppFit('${sel.class_name}',${PP.bulk})">${PP.bulk ? `Fit in all ${tg.length} S${sp.max} slots` : 'Fit in this slot'}</button>`}${!PP.bulk && same > 1 && tg.length > 1 ? `<button onclick="ppFit('${sel.class_name}',true)">fit in all ${tg.length} S${sp.max} slots</button>` : ''}</div>
-    <p class="gline">${esc(fact)}</p>${vs ? HUD.compare(sel, vs, {icon: KICON[sel.kind] || weaponInfo(sel.class_name).type, aTag: 'THIS PART', bTag: isCur ? 'STOCK' : 'FITTED NOW', note: sel.size !== vs.size ? 'different sizes' : ''}) : '<div class="empty">No data for the part fitted now, so nothing to compare with.</div>'}
+  $('ppd').innerHTML = `<div class="ppact two">${(() => { const allN = tg.length, L = `all ${allN} S${sp.max} slots`, b = (all, have, cls = '') => `<button class="${cls}" onclick="ppFit('${sel.class_name}',${all},${have})">${all ? L : 'this slot'}</button>`, many = allN > 1 && same > 1;
+      return `<span title="A plan: shown in the totals and the shopping list until you fit it">Plan it for</span>${isCur && !PP.bulk ? '<em>already set</em>' : PP.bulk ? '' : b(false, false)}${many || PP.bulk ? b(true, false) : ''}<i class="br"></i><span title="Saved as what is on your ship. Totals and comparisons start from it.">I have it fitted in</span>${isFit && !PP.bulk ? '<em>this slot ✓</em>' : PP.bulk ? '' : b(false, true, 'go')}${many || PP.bulk ? b(true, true, 'go') : ''}`; })()}</div>
+    <p class="gline">${esc(fact)}</p>${vs ? HUD.compare(sel, vs, {icon: KICON[sel.kind] || weaponInfo(sel.class_name).type, aTag: 'THIS PART', bTag: isCur && isFit ? 'FACTORY PART' : isCur || (cur && cur.class_name === sp.stock) ? 'FITTED NOW' : 'PLANNED', note: sel.size !== vs.size ? 'different sizes' : ''}) : '<div class="empty">No data for the part fitted now, so nothing to compare with.</div>'}
     ${isCur && !PP.bulk ? '' : ppEffect(sel)}${offersHtml(sel)}`;
 }
 // ===== live component status in the Icon view: what the telemetry can say about each part =====
@@ -1807,7 +1839,7 @@ function slotDetail(sp, isComp, kind) {
     body = `<div class="tiles small pstats">${c('burst dps', 'dps')}${c('sustained', 'sustained')}${c('alpha', 'alpha')}${c('range', 'range', ' m')}${c('price', 'price')}</div>`;
   }
   return `<div class="pdet"><div class="pstat" data-stat="${sp.port_id}"></div><h3>${HUD.icon(ic)}${esc(tidy(sp.label))}<small>S${sz}${sp.mount ? ' · ' + esc(sp.mount.replace(/([a-z])([A-Z])/g, '$1 $2')) : ''}</small><button class="x" title="close" onclick="pSel('')">×</button></h3>
-    <div class="psel"><label class="incl"><input type="checkbox" ${isDis(sp.port_id) ? '' : 'checked'} onchange="setDis(['${sp.port_id}'],!this.checked)"> count in totals</label>${slotSel(sp, isComp, kind)}${chg ? `<button onclick="setPick('${sp.port_id}','')">revert to stock</button><button class="cmpbtn" onclick="CMP={cand:'${cls}',base:'${sp.stock}',port:'${sp.port_id}'};drawCompare()">⇄ compare with stock</button>` : ''}</div>${body}${offersHtml(it)}</div>`;
+    <div class="psel"><label class="incl"><input type="checkbox" ${isDis(sp.port_id) ? '' : 'checked'} onchange="setDis(['${sp.port_id}'],!this.checked)"> count in totals</label>${slotSel(sp, isComp, kind)}${chg ? `<button class="have" onclick="markFitted({'${sp.port_id}':'${cls}'},'Saved as fitted')" title="you have installed it: save it as what is on your ship">✓ I've fitted this</button><button onclick="setPick('${sp.port_id}','')">undo plan</button><button class="cmpbtn" onclick="CMP={cand:'${cls}',base:'${sp.stock}',port:'${sp.port_id}'};drawCompare()">⇄ compare with fitted</button>` : ''}</div>${sp.factory !== undefined && sp.stock !== sp.factory ? `<p class="gline">Fitted by you · factory part: ${esc((catItem(sp.factory) || {name: sp.factory_name || sp.factory || 'none'}).name)}${sp.factory ? ` <button class="lnk" onclick="markFitted({'${sp.port_id}':'${sp.factory}'},'Back to the factory part')">put it back</button>` : ''}</p>` : ''}${body}${offersHtml(it)}</div>`;
 }
 function renderPlannerIcons(mode) {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
@@ -1819,7 +1851,7 @@ function renderPlannerIcons(mode) {
   PTIPS = {};
   const stockT = totals(true), curT = totals(false), cS = compTotals(true), cC = compTotals(false);
   const observed = (sh && sh.weapons_seen) || [];
-  const obsDiff = observed.length && PL.spots.length && observed.slice().sort().join() !== PL.spots.map(x => x.stock).filter(Boolean).sort().join();
+  const obsDiff = observed.length && PL.spots.length && seenOdd(observed);
   const cost = curT.cost + cC.cost;
   const hasC = (PL.components || []).length;
   // hover context for the summary tiles: what the number means, what it is made of, and how it compares with stock
@@ -1832,14 +1864,14 @@ function renderPlannerIcons(mode) {
   };
   const statTip = (title, what, rows, cur, stk, fmt = num, extra = '') => {
     const id = 'p' + Object.keys(PTIPS).length, chg = Math.abs(cur - stk) > 0.005;
-    PTIPS[id] = `<h4>${title}</h4><p>${what}</p>${rows ? `<div class="brks">${rows}</div>` : ''}<dl><dt>Now</dt><dd>${fmt(cur)}</dd><dt>Stock</dt><dd>${fmt(stk)}</dd>${chg ? `<dt>Change</dt><dd>${delta(cur, stk) || dl(cur, stk, fmt)}</dd>` : ''}</dl>${extra}`;
+    PTIPS[id] = `<h4>${title}</h4><p>${what}</p>${rows ? `<div class="brks">${rows}</div>` : ''}<dl><dt>Planned</dt><dd>${fmt(cur)}</dd><dt>Fitted</dt><dd>${fmt(stk)}</dd>${chg ? `<dt>Change</dt><dd>${delta(cur, stk) || dl(cur, stk, fmt)}</dd>` : ''}</dl>${extra}`;
     return id;
   };
   const W = k => wItemsNow().map(x => ({name: x.it.name, v: x.it[k] || 0}));
   const tDps = statTip('Burst DPS', 'Damage per second with every gun firing flat out, before heat, ammo or capacitor limits. The wiki\'s per-weapon figure, added up. The best case, not what you sustain.', brk(W('dps'), num), curT.dps, stockT.dps);
   const tSus = statTip('Sustained DPS (60 s)', 'Average damage per second over a minute of continuous fire, once heat, ammo and capacitor limits bite. Closer to a long dogfight than burst DPS.', brk(W('sustained'), num), curT.sus, stockT.sus);
   const tAlp = statTip('Alpha / volley', 'Damage of one shot from every gun at once. High alpha is good for breaking a shield or a small ship in one pass. Deflection is compared with each shot on its own: see the row below.', brk(W('alpha'), num), curT.alpha, stockT.alpha);
-  const tCost = statTip('Cost of changes', 'Lowest community-reported price for each part you have swapped from stock (wiki price field). The shopping list on this tab has the cheapest places.', brk(plannedChanges().map(x => ({name: x.it.name, v: x.it.price || 0})), num), cost, 0, num);
+  const tCost = statTip('Cost of changes', 'Lowest community-reported price for each part you plan to swap (wiki price field). The shopping list on this tab has the cheapest places.', brk(plannedChanges().map(x => ({name: x.it.name, v: x.it.price || 0})), num), cost, 0, num);
   const cs = (types, k) => brk(cItemsNow(types).map(x => ({name: x.it.name, v: (x.it.s && x.it.s[k]) || 0})), num);
   const tHp = statTip('Shield HP', 'Total damage the shields can absorb before the hull is hit. More generators add up; the ship\'s shields are shared across faces.', cs(['Shield'], 'hp'), cC.hp, cS.hp);
   const tRg = statTip('Shield regen / s', 'How fast shields refill once they start recharging (after the down or damage delay).', cs(['Shield'], 'regen'), cC.regen, cS.regen);
@@ -1860,15 +1892,15 @@ function renderPlannerIcons(mode) {
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
       verWarn() + seenLine(observed, obsDiff) + (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals (change in Icon view)</div>` : '') + summary +
       (ar ? `<div class="pcard"><h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures<small>stock figures · % shown is damage the armour stops (shield absorbs more on top)</small></h3>${HUD.armorTiles(ar)}</div>` : '') +
-      shoppingList() + `<div class="empty">Totals for the ship's stock loadout${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
+      shoppingList() + `<div class="empty">Totals for the fitted parts${Object.keys(PICKS).length ? ', with your planned changes applied' : ''}. Open <b>Icon view</b> or <b>Loadout planner</b> to change parts.</div>`;
     return;
   }
   const tipFor = (sp, isComp, kind) => {
     const cls = pick(sp), it = catItem(cls), st = catItem(sp.stock), chg = cls !== sp.stock, id = 'p' + Object.keys(PTIPS).length;
-    const where = `<p class="gline">${esc(tidy(sp.group || kind || ''))} · ${esc(tidy(sp.label))} · S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}${sp.editable ? '' : ' · fixed'}<br>${chg ? 'Planned change from stock: ' + esc(st ? st.name : sp.stock_name || sp.stock) : 'Stock part'}${sp.editable ? ' · click to change' : ''}</p>`;
+    const where = `<p class="gline">${esc(tidy(sp.group || kind || ''))} · ${esc(tidy(sp.label))} · S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max}${sp.editable ? '' : ' · fixed'}<br>${chg ? 'Planned, replacing: ' + esc(st ? st.name : sp.stock_name || sp.stock) : sp.factory !== undefined && sp.stock !== sp.factory ? 'Fitted by you' : 'Factory part'}${sp.editable ? ' · click to change' : ''}</p>`;
     if (!it) PTIPS[id] = `<h4>${esc(sp.stock_name || sp.stock || 'Unknown')}</h4><p>No catalogue data yet.</p>${where}`;
-    else if (isComp) { const K = CKIND[kind], col = K.cols[0], v = it.s && it.s[col[0]], sv = st && st.s && st.s[col[0]]; PTIPS[id] = `<h4>${esc(it.name)}</h4><div class="tcls">S${it.size} ${cbadge(it)}</div><dl>${(it.details || []).slice(0, 9).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>${chg && v != null && sv != null ? `<p class="gline">vs stock ${esc(col[1])}: ${delta(v, sv) || 'same'}</p>` : ''}${where}`; }
-    else { const info = weaponInfo(cls); info.it = it; info.short = it.name; const tot = totals(false); const share = (k, t) => t ? Math.round((it[k] || 0) / t * 100) + '%' : '—'; PTIPS[id] = wtip(cls, info, [], '') + `<p class="gline">Share of your totals: ${share('dps', tot.dps)} of burst DPS · ${share('sustained', tot.sus)} of sustained · ${share('alpha', tot.alpha)} of alpha</p>` + (chg && st ? `<p class="gline">vs stock: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
+    else if (isComp) { const K = CKIND[kind], col = K.cols[0], v = it.s && it.s[col[0]], sv = st && st.s && st.s[col[0]]; PTIPS[id] = `<h4>${esc(it.name)}</h4><div class="tcls">S${it.size} ${cbadge(it)}</div><dl>${(it.details || []).slice(0, 9).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>${chg && v != null && sv != null ? `<p class="gline">vs fitted ${esc(col[1])}: ${delta(v, sv) || 'same'}</p>` : ''}${where}`; }
+    else { const info = weaponInfo(cls); info.it = it; info.short = it.name; const tot = totals(false); const share = (k, t) => t ? Math.round((it[k] || 0) / t * 100) + '%' : '—'; PTIPS[id] = wtip(cls, info, [], '') + `<p class="gline">Share of your totals: ${share('dps', tot.dps)} of burst DPS · ${share('sustained', tot.sus)} of sustained · ${share('alpha', tot.alpha)} of alpha</p>` + (chg && st ? `<p class="gline">vs fitted: ${delta(it.dps || 0, st.dps || 0) || 'same'} dps</p>` : '') + where; }
     PTIPS[id] += `<!--ST:${sp.port_id}-->`;
     return id;
   };
@@ -1918,9 +1950,9 @@ function renderPlannerIcons(mode) {
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
     verWarn() + seenLine(observed, obsDiff) +
     (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + (ovwOn ? '' : summary) + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? planTable() : overview()}</div><aside class="srail">${l2rail}</aside></div>` : out) +
-    `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>
+    `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">undo all plans</button>${fittedDiff().length ? `<button onclick="markFitted(Object.fromEntries(fittedDiff().map(x=>[x.port_id,x.factory])),'All factory parts')">set everything to factory parts</button>` : ''}</div>
       <div class="ctl" style="margin-top:8px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}</details>` +
-    `<details class="fine"><summary>About these numbers</summary><div class="empty">Click a tile to change that slot. ✎ marks a change from stock. Stock data is from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) and may differ from your build. DPS is the wiki's per-weapon figure summed: it ignores heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki). Planning only; nothing here changes the game.</div></details>`;
+    `<details class="fine"><summary>About these numbers</summary><div class="empty">Click a tile to change that slot. ✎ marks a planned change. What you mark as fitted and your plans are saved on this computer. The game reports guns but not power plants, shields, coolers, drives or radars, so those are what you tell it. Part data is from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) and may differ from your build. DPS is the wiki's per-weapon figure summed: it ignores heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki). Planning only; nothing here changes the game.</div></details>`;
 }
 function renderPlannerTable() {
   const el = $('c-planner'); if (!SEL) { el.innerHTML = '<h2>Loadout planner</h2>' + none('Select a ship above.'); return; }
@@ -1931,7 +1963,7 @@ function renderPlannerTable() {
   const waiting = PL.sizes.filter(sz => !WCAT[sz] || WCAT[sz].state !== 'ok').map(z => 'guns S' + z).concat(compPairs().filter(([k, z]) => !CCAT[k + ':' + z] || CCAT[k + ':' + z].state !== 'ok').map(([k, z]) => CKIND[k].label.toLowerCase() + ' S' + z));
   const stockT = totals(true), curT = totals(false), cS = compTotals(true), cC = compTotals(false);
   const observed = (sh && sh.weapons_seen) || [];
-  const obsDiff = observed.length && PL.spots.length && observed.slice().sort().join() !== PL.spots.map(x => x.stock).filter(Boolean).sort().join();
+  const obsDiff = observed.length && PL.spots.length && seenOdd(observed);
   let body = '', lastGroup = null;
   for (const sp of PL.spots) {
     if (sp.group !== lastGroup) { lastGroup = sp.group; body += `<tr class="pgrp"><td colspan="8">${esc(tidy(sp.group))}</td></tr>`; }
@@ -1962,8 +1994,8 @@ function renderPlannerTable() {
   el.innerHTML = head +
     `<div class="shmeta"><span>Stock data from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) — may differ from your current build. Planning only; nothing here changes the game.</span></div>` +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
-    (observed.length ? `<div class="observed">Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· differs from stock</span>' : '<span class="good">· matches stock</span>'}</div>` : '') +
-    tot + `<div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>` +
+    (observed.length ? `<div class="observed">Seen fitted in flight: ${esc(observed.map(c => (catItem(c) || {name: c}).name).join(', '))} ${obsDiff ? '<span class="warnc">· not what your fitted list says</span>' : '<span class="good">· matches your fitted list</span>'}</div>` : '') +
+    tot + `<div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">undo all plans</button>${fittedDiff().length ? `<button onclick="markFitted(Object.fromEntries(fittedDiff().map(x=>[x.port_id,x.factory])),'All factory parts')">set everything to factory parts</button>` : ''}</div>` +
     ctot + `<table class="shtab plan"><tr><th>hardpoint</th><th>size</th><th>weapon</th><th class="p">dps</th><th class="p">sust.</th><th class="p">alpha</th><th class="p">range</th><th class="p">price</th></tr>${body}</table>` + ctab +
     `<div class="ctl" style="margin-top:10px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}` +
     `<div class="empty" style="margin-top:8px">DPS figures are the wiki's per-weapon numbers summed; they ignore heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki).</div>`;
@@ -1972,6 +2004,7 @@ let HVIEW = store.get('hview') || 'summary';
 const HVIEWS = [['summary', 'Summary', 'list'], ['icons', 'Icon view', 'gear'], ['table', 'Loadout planner', 'rack']];
 function setHView(v) { if (v !== HVIEW) PSEL = ''; HVIEW = v; store.set('hview', v); renderPlanner(); }
 function renderPlanner() {
+  if (LOADED_FOR === SEL && PL && PL.state === 'ok' && JSON.stringify(planKeyed()) !== PLANSAVED) saveFit();
   if (L2 && HVIEW === 'summary') HVIEW = 'icons';
   $('hview').innerHTML = HVIEWS.filter(v => !L2 || v[0] !== 'summary').map(v => L2 && v[0] === 'icons' ? ['icons', 'Overview', v[2]] : v).map(([k, l, ic]) => `<button class="${HVIEW === k ? 'on' : ''}" onclick="setHView('${k}')">${HUD.icon(ic)}${l}</button>`).join('');
   if (PL && PL.state === 'ok') $('hview').insertAdjacentHTML('beforeend', `<button class="ppfind" onclick="openPick('')">${HUD.icon('magnify')}Find a part</button>`);

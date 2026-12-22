@@ -626,6 +626,8 @@ def make_handler(store, port):
                 self._json(store.wiki.targets() if store.wiki else {"state": "disabled", "ships": []})
             elif u.path == "/api/weapons":
                 self._json(store.wiki.weapons(q.get("size")) if store.wiki else {"state": "disabled", "items": []})
+            elif u.path == "/api/fitted":
+                self._json(store.hangar.get_fit(q.get("ship") or ""))
             elif u.path == "/api/loadouts":
                 self._json({"loadouts": store.hangar.list_loadouts(q.get("ship") or None)})
             elif u.path == "/api/settings":
@@ -684,6 +686,9 @@ def make_handler(store, port):
             if u.path == "/api/hangar/forget":
                 store.hangar.forget(str(body.get("class", "")))
                 return self._json({"ok": True})
+            if u.path == "/api/fitted":
+                obj, err = store.hangar.save_fit(body)
+                return self._json(obj or {"error": err}, 200 if obj else 400)
             if u.path == "/api/loadouts/save":
                 obj, err = store.hangar.save_loadout(body)
                 return self._json(obj or {"error": err}, 200 if obj else 400)
