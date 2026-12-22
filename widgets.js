@@ -254,9 +254,17 @@ const HUD = (() => {
   }
   function mm(v) { return (v / 1e6).toFixed(1); }
 
+  /** Why there is no flight / power data yet. The game sends it only from the pilot seat, a few seconds after sitting down. */
+  function powerWait(g) {
+    if (g('game.state') !== 'GAME_STATE_IN_GAME') return 'Not in game';
+    const seated = g('actor.state.locomotion') === 'ACTOR_LOCOMOTION_STATE_SEATED';
+    const pilot = g('actor.state.crew_role') === 'ACTOR_CREW_ROLE_PILOT' || /seat_pilot/i.test(g('actor.state.seat_name') || '');
+    return seated && pilot ? 'Waiting for ship data…' : 'Take the pilot seat to see flight and power';
+  }
+
   function power(c) {
     const { g } = c;
-    if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none('No data');
+    if (!c.has(V + 'power.') && !c.has(V + 'annunciators.')) return none(powerWait(g));
     const P = V + 'power.', names = [['powerplants', 'POWERPLANT'], ['engines', 'ENGINES'], ['weapons', 'WEAPONS'], ['coolers', 'COOLERS'], ['life_support', 'LIFE SUPPORT'], ['gravity_generators', 'GRAVITY'], ['sensors', 'SENSORS'], ['shield_generators', 'SHIELD GEN'], ['shield_emitters', 'SHIELD EMIT']];
     const tiles = names.map(([k, l]) => { const on = g(P + k); if (on == null) return ''; const ac = c.act(k, on, `${l}: ${on ? 'online' : 'OFFLINE'}`); return `<div class="pw ${on ? 'cy' : 'bad'}"${ac || ` title="${l}: ${on ? 'online' : 'OFFLINE'}"`}>${svg(k, {}, !on)}<span>${l}</span></div>`; }).join('');
     return `<div class="pws" title="Pip allocation is not exposed by the API, only on/off per group">${tiles}</div>`;
