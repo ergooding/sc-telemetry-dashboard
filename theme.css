@@ -571,3 +571,7 @@ main{overflow-x:clip}.tabrun{position:fixed;height:2px;background:var(--acc);box
 .ach em{font-style:normal;font-weight:600}.ach.ok{border-color:#157a4a}.ach.ok em{color:var(--ok)}.ach.bad{border-color:#7a2430}.ach.bad em{color:var(--bad)}
 .avs{display:inline-flex;align-items:center;gap:6px;color:var(--dim);margin-left:auto}.avs input{width:80px}
 .avs select,.avs input{background:#06121b;color:var(--fg);border:1px solid #14586d;font:inherit;padding:2px 6px}.avs select option{background:#06121b}
+/* balance, always in the top bar */
+.hbal{display:inline-flex;align-items:baseline;gap:6px;justify-content:flex-end;min-width:17ch;font-variant-numeric:tabular-nums;cursor:help}.hbal b{color:var(--fg);font-size:14px;letter-spacing:.5px;transition:color .25s}.hbal small{color:var(--dim);font-size:10px;letter-spacing:1px}
+.hbal.up b,.hbal.up small{color:var(--ok)}.hbal.down b,.hbal.down small{color:var(--warn)}.hbal.old{opacity:.5}
+@media(max-width:1500px){header #hframes{display:none}header #hbal{margin-left:auto}}
