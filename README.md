@@ -21,11 +21,12 @@ Next time, just double-click `start.bat` while the game is running.
 
 | | |
 |---|---|
-| ![Flight](docs/flight.png) **Flight**: speed, shields, fuel, quantum travel with a speed curve, weapons (hover for stats), power, contract. | ![Hangar](docs/hangar.png) **Hangar**: ships you've flown, and a loadout planner for guns and components. |
+| ![Flight](docs/flight.png) **Flight**: speed, shields, fuel, quantum travel with a speed curve, weapons (hover for stats), power, contract. | ![Hangar](docs/hangar.png) **Hangar**: a ship's firepower, defence, power and travel, each with the parts behind it. |
+| ![Loadout planner](docs/planner.png) **Loadout planner**: every part in one table. Mark what you have fitted, plan what you want next. | ![Target picker](docs/target.png) **Compare against any ship**: see which of your guns get through its armour. |
 | ![Shops](docs/shops.png) **Shops**: station shop prices, for your location or any other. | ![Pilot](docs/pilot.png) **Pilot**: health, oxygen and the environment around you. |
 | ![Controls](docs/controls.png) **Controls**: optional buttons that press in-game actions, one click at a time. | ![Settings](docs/settings.png) **Settings**: your passphrase and token. They stay on your PC. |
 
-The dashboard follows what you're doing and switches tab for you. You can turn that off at the top. Shop lists are tables whose columns fit the category (size, class, grade and performance for ship parts; weight, protection and temperature range for armour; damage and magazine for personal weapons), with sorting, filters and pages. Changing a part in the Hangar opens a picker that searches everything that fits, compares it with what is fitted and shows the effect on the whole ship. Parts you plan for a ship become a shopping plan: fewest stops, cheapest, or staying in your system, with the total set against your balance. A preflight card on the Flight tab lists only what needs attention before you leave. Click a part, item or weapon and its details open in the panel on the right. Prefer the previous layout? Add `?layout=1` to the address (`?layout=2` switches back).
+The dashboard follows what you're doing and switches tab for you. You can turn that off at the top. Shop lists are tables whose columns fit the category (size, class, grade and performance for ship parts; weight, protection and temperature range for armour; damage and magazine for personal weapons), with sorting, filters and pages. Changing a part in the Hangar opens a picker that searches everything that fits, compares it with what is fitted and shows the effect on the whole ship. The game only reports guns, so mark swapped power plants, shields, coolers, drives and radars as fitted yourself; that and your plans are saved per ship. Parts you plan for a ship become a shopping plan: fewest stops, cheapest, or staying in your system, with the total set against your balance. A preflight card on the Flight tab lists only what needs attention before you leave. Click a part, item or weapon and its details open in the panel on the right. Prefer the previous layout? Add `?layout=1` to the address (`?layout=2` switches back).
 
 ## No game running? Try demo mode
 
@@ -39,7 +40,7 @@ sent to the game, and your hangar log is left alone.
 - Everything stays on your PC. Nothing you do in the game is sent anywhere.
 - Controls only press one documented game action per click, never automatically, and are switched off until you arm them.
 - Shop prices come from [UEX](https://uexcorp.space) and ship and weapon stats from the [Star Citizen Wiki](https://api.star-citizen.wiki). Both are free and community-run, so this tool caches everything and asks gently. Please support them: [UEX on Patreon](https://www.patreon.com/uexcorp/membership), [Star Citizen Wiki on Ko-fi](https://ko-fi.com/starcitizentools).
-- Prices are reported by players and can be out of date. Wiki stats can lag behind the game version.
+- Prices are reported by players and can be out of date. Wiki stats can lag behind the game version; the Hangar warns you when they do.
 - Streaming or sharing a screenshot? Add `?privacy=1` to the address to blur your name and balance.
 - The game's telemetry doesn't report ammo or heat, so gun tiles show ready / not ready only.
 
