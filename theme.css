@@ -565,3 +565,9 @@ main{overflow-x:clip}.tabrun{position:fixed;height:2px;background:var(--acc);box
 .tab{transition:color .15s}
 #c-pre:not([hidden]),#c-pin:not([hidden]),.cmpm.on,.cmpm.open{animation:appear .2s ease-out}
 }
+/* alpha of each gun against a deflection rating */
+.ashot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 8px;font-size:11px}.ashot .alab{color:var(--dim);letter-spacing:1.5px;text-transform:uppercase;font-size:10px;cursor:help}
+.ach{display:inline-flex;align-items:center;gap:7px;padding:3px 9px;border:1px solid #14586d;background:rgba(5,14,21,.85);color:var(--acc)}.ach .ico{width:18px;height:18px}.ach i{font-style:normal;color:var(--fg)}.ach b{font-size:14px;color:var(--fg)}.ach small{color:var(--dim)}
+.ach em{font-style:normal;font-weight:600}.ach.ok{border-color:#157a4a}.ach.ok em{color:var(--ok)}.ach.bad{border-color:#7a2430}.ach.bad em{color:var(--bad)}
+.avs{display:inline-flex;align-items:center;gap:6px;color:var(--dim);margin-left:auto}.avs input{width:80px}
+.avs select,.avs input{background:#06121b;color:var(--fg);border:1px solid #14586d;font:inherit;padding:2px 6px}.avs select option{background:#06121b}

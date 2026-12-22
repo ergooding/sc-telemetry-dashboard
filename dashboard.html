@@ -394,7 +394,7 @@ function weaponInfo(cls) {
 const DMGN = {energy: 'Energy', physical: 'Physical', distortion: 'Distortion', thermal: 'Thermal', biochemical: 'Biochemical', stun: 'Stun'};
 function wtip(cls, info, mem, tone) {
   const it = info.it, f = (v, d = 0, u = '') => v == null ? null : num(v, d) + u;
-  const rows = it ? [['Maker', esc(it.maker)], ['Size', 'S' + it.size], ['Grade', it.grade], ['Type', esc(it.kind || '')], ['Burst DPS', f(it.dps)], ['Sustained (60 s)', f(it.sustained)], ['Alpha / shot', f(it.alpha, 1)],
+  const rows = it ? [['Maker', esc(it.maker)], ['Size', 'S' + it.size], ['Grade', it.grade], ['Type', esc(it.kind || '')], ['Burst DPS', f(it.dps)], ['Sustained (60 s)', f(it.sustained)], ['Alpha / shot', it.pellets > 1 ? `${f(it.alpha, 1)} (${it.pellets} × ${f(it.alpha / it.pellets, 1)})` : f(it.alpha, 1)],
     ['Fire rate', f(it.rpm, 0, ' rpm')], ['Range', f(it.range, 0, ' m')], ['Projectile speed', f(it.speed, 0, ' m/s')], ['Ammo capacity', f(it.ammo)], ['Damage', (it.dmg_types || []).map(x => DMGN[x] || x).join(', ')],
     ['Lowest price', f(it.price, 0, ' aUEC')], ['Sold at', esc((it.sold_at || []).join(', '))]] : [['Maker', esc(info.maker)], ['Size', info.size != null ? 'S' + info.size : null]];
   const st = mem.map((m, i) => `<span class="${!m.on ? 'off' : m.ready ? 'ok' : 'warn'}">#${i + 1} ${!m.on ? 'off' : m.ready ? 'ready' : 'powered, blocked right now'}${m.inPreset ? '' : ' · not in fire group'}</span>`).join('');
@@ -1461,6 +1461,34 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCompa
 function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
+/** Damage of a single projectile, which is what a deflection rating is compared with. A scattergun's listed alpha is all its pellets together. */
+function perShot(it) {
+  const scat = /scatter/i.test(it.kind || ''), pel = it.pellets || 1, type = (it.dmg_types || [])[0] || '';
+  return {v: (it.alpha || 0) / pel, pel, type, unsure: scat && !it.pellets};
+}
+let ATGT = store.get('atgt') || '', ANUM = +store.get('anum') || 0; const ADEF = {};   // deflection to compare with: a ship class, 'num' (typed in) or '' = the ship on screen
+function setATgt(v) { ATGT = v; store.set('atgt', v); renderPlanner(); if (v === 'num') { const i = $('anum'); if (i) i.focus(); } }
+function setANum(v) { ANUM = Math.max(0, +v || 0); store.set('anum', ANUM); renderPlanner(); }
+function deflectOf(cls) {   // {physical, energy}, null = none known, undefined = still loading
+  if (cls === 'num') return ANUM ? {physical: ANUM, energy: ANUM} : null;
+  if (!cls || cls === SEL) return PL && PL.armor && PL.armor.deflect || null;
+  if (!(cls in ADEF)) { ADEF[cls] = undefined; fetch('/api/planner?class=' + encodeURIComponent(cls)).then(r => r.json()).then(j => { if (j.state === 'fetching') { setTimeout(() => { delete ADEF[cls]; renderPlanner(); }, 4000); return; } ADEF[cls] = j.armor && j.armor.deflect || null; renderPlanner(); }).catch(() => { ADEF[cls] = null; }); }
+  return ADEF[cls];
+}
+/** One chip per kind of gun: damage of a single shot, and whether it gets over the chosen ship's deflection rating. */
+function alphaStrip(items) {
+  const m = new Map(); for (const {it} of items) { if (!it.alpha) continue; const e = m.get(it.name) || {it, n: 0}; e.n++; m.set(it.name, e); }
+  if (!m.size) return '';
+  const ships = [...HG.ships, ...(HG.cached || [])].filter(s => s.class_name !== SEL), nameOf = c => (ships.find(s => s.class_name === c) || {}).name || c;
+  const tgt = ATGT === 'num' || ships.some(s => s.class_name === ATGT) ? ATGT : '', d = deflectOf(tgt), own = (PL && PL.name) || 'this ship';
+  const chips = [...m.values()].map(e => ({...e, s: perShot(e.it)})).sort((a, b) => b.s.v - a.s.v).map(({it, n, s}) => {
+    const lim = d && d[s.type], ty = DMGN[s.type] || s.type, over = lim != null && !s.unsure ? s.v > lim : null;
+    const why = s.unsure ? 'Listed damage is all pellets together; the damage of one pellet is not loaded yet, so it is not compared.' : lim == null ? `No ${ty.toLowerCase()} deflection rating to compare with.` : `${num(s.v)} per ${s.pel > 1 ? 'pellet' : 'shot'} against a rating of ${num(lim)}: ${over ? 'above' : 'not above'} it.`;
+    return `<span class="ach ${over == null ? '' : over ? 'ok' : 'bad'}" title="${esc(why)}">${wIcon(weaponInfo(it.class_name).type)}<i>${esc(it.name)}${n > 1 ? ' ×' + n : ''}</i><b>${num(s.v)}</b><small>${s.unsure ? 'all pellets' : s.pel > 1 ? `per pellet · ${s.pel} pellets` : ty}</small>${over == null ? '' : `<em>${over ? 'over ' : 'under '}${num(lim)}</em>`}</span>`;
+  }).join('');
+  return `<div class="ashot"><span class="alab" title="Damage of one shot from one gun. The alpha tile above adds up every gun; deflection is compared with each shot on its own.">Alpha per shot</span>${chips}
+    <label class="avs" title="Deflection ratings come from the wiki. How the game applies them is not documented there, so treat this as a guide.">vs deflection of <select onchange="setATgt(this.value)"><option value="">${esc(own)}</option>${ships.map(s => `<option value="${esc(s.class_name)}"${tgt === s.class_name ? ' selected' : ''}>${esc(s.name || s.class_name)}</option>`).join('')}<option value="num"${tgt === 'num' ? ' selected' : ''}>a number…</option></select>${tgt === 'num' ? `<input id="anum" type="number" min="0" value="${ANUM || ''}" placeholder="e.g. 100" onchange="setANum(this.value)">` : `<small>${d === undefined ? 'loading…' : d ? Object.entries(d).map(([k, v]) => `${(DMGN[k] || k).toLowerCase()} ${num(v)}`).join(' · ') : 'no rating listed'}</small>`}</label></div>`;
+}
 const pst = (ic, label, val, d, tip) => `<div class="tile cy pt"${tip ? ` data-tip="${tip}"` : ''}>${HUD.icon(ic)}<b>${val}</b><small>${label}</small>${d || ''}</div>`;
 function slotSel(sp) {
   if (!sp.editable) return `<span class="dim">${esc(sp.stock_name || sp.stock || '—')} <small>(fixed, cannot be changed)</small></span>`;
@@ -1634,7 +1662,7 @@ function renderPlannerIcons(mode) {
   const W = k => wItemsNow().map(x => ({name: x.it.name, v: x.it[k] || 0}));
   const tDps = statTip('Burst DPS', 'Damage per second with every gun firing flat out, before heat, ammo or capacitor limits. The wiki\'s per-weapon figure, added up. The best case, not what you sustain.', brk(W('dps'), num), curT.dps, stockT.dps);
   const tSus = statTip('Sustained DPS (60 s)', 'Average damage per second over a minute of continuous fire, once heat, ammo and capacitor limits bite. Closer to a long dogfight than burst DPS.', brk(W('sustained'), num), curT.sus, stockT.sus);
-  const tAlp = statTip('Alpha / volley', 'Damage of one shot from every gun at once. High alpha is good for breaking a shield or a small ship in one pass.', brk(W('alpha'), num), curT.alpha, stockT.alpha);
+  const tAlp = statTip('Alpha / volley', 'Damage of one shot from every gun at once. High alpha is good for breaking a shield or a small ship in one pass. Deflection is compared with each shot on its own: see the row below.', brk(W('alpha'), num), curT.alpha, stockT.alpha);
   const tCost = statTip('Cost of changes', 'Lowest community-reported price for each part you have swapped from stock (wiki price field). The shopping list on this tab has the cheapest places.', brk(plannedChanges().map(x => ({name: x.it.name, v: x.it.price || 0})), num), cost, 0, num);
   const cs = (types, k) => brk(cItemsNow(types).map(x => ({name: x.it.name, v: (x.it.s && x.it.s[k]) || 0})), num);
   const tHp = statTip('Shield HP', 'Total damage the shields can absorb before the hull is hit. More generators add up; the ship\'s shields are shared across faces.', cs(['Shield'], 'hp'), cC.hp, cS.hp);
@@ -1643,9 +1671,9 @@ function renderPlannerIcons(mode) {
   const tDraw = statTip('Power drawn', 'Segments used by the shield, cooler, quantum and radar parts listed here (weapons and thrusters also draw power and are not counted). Compare with the segments generated.', brk(cItemsNow(['Shield', 'Cooler', 'QuantumDrive', 'Radar']).map(x => ({name: x.it.name, v: x.it.power || 0})), num), cC.draw, cS.draw, num, `<p class="gline">Generated ${num(cC.gen)} · drawn ${num(cC.draw)} → ${cC.gen - cC.draw >= 0 ? num(cC.gen - cC.draw) + ' spare' : '<span class="badc">' + num(cC.draw - cC.gen) + ' short</span>'}</p>`);
   const tCool = statTip('Cooling segments', 'Cooling the coolers provide, in segments. Components make heat as they run; cooling has to keep up or they overheat.', cs(['Cooler'], 'segs'), cC.cool, cS.cool);
   const tQd = statTip('Quantum speed', 'Top speed of the quantum drive, in million metres per second. Spool-up and cooldown matter too: see the drive\'s own tooltip.', brk(cItemsNow(['QuantumDrive']).map(x => ({name: x.it.name, v: (x.it.s && x.it.s.speed) || 0})), f1), cC.speed, cS.speed, f1);
-  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
+  const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained 60 s', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha total', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
     (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : ''}${pst('bolt', 'power seg.', num(cC.gen), dl(cC.gen, cS.gen), tGen)}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true), tDraw)}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool), tCool)}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : ''}` : '') +
-    pst('cash', 'cost of changes', cost ? num(cost) : '—', '', tCost) + '</div>';
+    pst('cash', 'cost of changes', cost ? num(cost) : '—', '', tCost) + '</div>' + alphaStrip(wItemsNow());
   if (mode === 'summary') {
     const ar = PL.armor || null;
     el.innerHTML = head + (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +

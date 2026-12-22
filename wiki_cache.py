@@ -153,6 +153,7 @@ class WikiCache:
             "kind": vw.get("type"), "rpm": vw.get("rpm"), "range": vw.get("range"),
             "dps": dmg.get("burst") or (modes[0].get("damage_per_second") if modes else None),
             "sustained": dmg.get("sustained_60s"), "alpha": dmg.get("alpha_total") or vw.get("damage_per_shot"),
+            "pellets": (modes[0].get("pellets_per_shot") if modes else None) or 1,  # alpha is all pellets together
             "dmg_types": types, "ammo": vw.get("capacity") or None, "speed": dig(vw, "ammunition", "speed"),
             "base": it.get("is_base_variant"),
             "price": prices[0][0] if prices else None, "sold_at": [p[1] for p in prices[:3]],
@@ -262,7 +263,8 @@ class WikiCache:
         key = f"items:{kind}:{size}"
         rec = self._read(self._items_path(size, kind))
         now = time.time()
-        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind in COMPONENT_TYPES and rec.get("v") != 2))
+        stale = rec is not None and (now - rec.get("fetched_at", 0) > ITEMS_TTL_S or (kind in COMPONENT_TYPES and rec.get("v") != 2)
+                                     or (kind == "WeaponGun" and any("pellets" not in i for i in rec.get("items", []))))
         if (rec is None or stale) and key not in self.pending and now >= self.paused_until and (fps or 1 <= size <= 12):
             self.pending.add(key)
             self.q.put((key, False))
