@@ -1534,7 +1534,7 @@ function drawCompare() {
 }
 function closeCompare() { $('cmpm').classList.remove('on'); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCompare(); closePick(); } });
-function pSel(id) { PSEL = PSEL === id ? '' : id; renderPlanner(); }
+function pSel(id) { PSEL = PSEL === id && !(L2 && HVIEW === 'icons') ? '' : id; renderPlanner(); }
 const pTile = (id, ic, name, sub, o = {}) => `<button class="tile ptile ${o.locked ? 'off' : o.chg ? 'warn' : 'cy'}${PSEL === id ? ' sel' : ''}" title="${esc(o.title || '')}" onclick="pSel('${id}')">${o.chg ? '<em class="cnt">✎</em>' : ''}${HUD.icon(ic)}<b>${esc(name)}</b><small>${sub}</small></button>`;
 const dl = (v, sv, fmt = num, inv = false) => Math.abs(v - sv) > 0.005 ? `<em class="dl ${(v > sv) !== inv ? 'good' : 'badc'}">${v > sv ? '+' : '−'}${fmt(Math.abs(v - sv))}</em>` : '';
 /** Damage of a single projectile, which is what a deflection rating is compared with. A scattergun's listed alpha is all its pellets together. */
@@ -1801,6 +1801,11 @@ function renderPlannerIcons(mode) {
   const tDraw = statTip('Power drawn', 'Segments used by the shield, cooler, quantum and radar parts listed here (weapons and thrusters also draw power and are not counted). Compare with the segments generated.', brk(cItemsNow(['Shield', 'Cooler', 'QuantumDrive', 'Radar']).map(x => ({name: x.it.name, v: x.it.power || 0})), num), cC.draw, cS.draw, num, `<p class="gline">Generated ${num(cC.gen)} · drawn ${num(cC.draw)} → ${cC.gen - cC.draw >= 0 ? num(cC.gen - cC.draw) + ' spare' : '<span class="badc">' + num(cC.draw - cC.gen) + ' short</span>'}</p>`);
   const tCool = statTip('Cooling segments', 'Cooling the coolers provide, in segments. Components make heat as they run; cooling has to keep up or they overheat.', cs(['Cooler'], 'segs'), cC.cool, cS.cool);
   const tQd = statTip('Quantum speed', 'Top speed of the quantum drive, in million metres per second. Spool-up and cooldown matter too: see the drive\'s own tooltip.', brk(cItemsNow(['QuantumDrive']).map(x => ({name: x.it.name, v: (x.it.s && x.it.s.speed) || 0})), f1), cC.speed, cS.speed, f1);
+  const known = (...types) => (PL.components || []).every(c => !types.includes(c.type) || catItem(pick(c)));  // no figures for a part: a total would be wrong
+  const tileDps = pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps) + pst('clock', 'sustained', num(curT.sus), dl(curT.sus, stockT.sus), tSus) + pst('cannon', 'alpha total', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp) + (cost ? pst('cash', 'change cost', num(cost), '', tCost) : '');
+  const tileShield = cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : '';
+  const tilePower = pst('bolt', 'power', known('PowerPlant') ? num(cC.gen) : '—', dl(cC.gen, cS.gen), tGen) + pst('bolt', 'drawn', known('Shield', 'Cooler', 'QuantumDrive', 'Radar') ? num(cC.draw) : '—', dl(cC.draw, cS.draw, num, true), tDraw) + pst('snow', 'cooling', known('Cooler') ? num(cC.cool) : '—', dl(cC.cool, cS.cool), tCool);
+  const tileQd = cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : '';
   const summary = `<div class="tiles small ptotals">${pst('crosshair', 'burst dps', num(curT.dps), dl(curT.dps, stockT.dps), tDps)}${pst('clock', 'sustained', num(curT.sus), dl(curT.sus, stockT.sus), tSus)}${pst('cannon', 'alpha total', num(curT.alpha), dl(curT.alpha, stockT.alpha), tAlp)}` +
     (hasC ? `${cS.hp || cC.hp ? pst('shield', 'shield hp', num(cC.hp), dl(cC.hp, cS.hp), tHp) + pst('shield', 'regen /s', num(cC.regen), dl(cC.regen, cS.regen), tRg) : ''}${pst('bolt', 'power', num(cC.gen), dl(cC.gen, cS.gen), tGen)}${pst('bolt', 'drawn', num(cC.draw), dl(cC.draw, cS.draw, num, true), tDraw)}${pst('snow', 'cooling', num(cC.cool), dl(cC.cool, cS.cool), tCool)}${cS.speed || cC.speed ? pst('qd', 'qd mm/s', f1(cC.speed), dl(cC.speed, cS.speed, f1), tQd) : ''}` : '') +
     pst('cash', 'change cost', cost ? num(cost) : '—', '', tCost) + '</div>' + alphaStrip(wItemsNow());
@@ -1821,6 +1826,8 @@ function renderPlannerIcons(mode) {
     PTIPS[id] += `<!--ST:${sp.port_id}-->`;
     return id;
   };
+  const ovwOn = L2 && mode === 'icons';
+  if (ovwOn && !PL.spots.concat(PL.components || []).some(x => x.port_id === PSEL)) PSEL = ((PL.spots.find(x => x.editable && !/turret/i.test(x.group || '')) || PL.spots[0] || (PL.components || [])[0]) || {}).port_id || '';  // the side panel always describes a part, so nothing moves on a click
   const slotTile = (sp, isComp, kind) => {
     const cls = pick(sp), it = catItem(cls), chg = cls !== sp.stock, info = isComp ? null : weaponInfo(cls);
     const sub = isComp ? (it ? `${esc(it.class || '')}${it.grade ? ' · ' + esc(it.grade) : ''}` : 'S' + sp.max) : `S${sp.min === sp.max ? sp.max : sp.min + '–' + sp.max} · ${it ? num(it.dps) + ' dps' : '—'}`;
@@ -1839,11 +1846,23 @@ function renderPlannerIcons(mode) {
   const cItems = kinds => (PL.components || []).filter(c => kinds.includes(c.type)).map(sp => ({sp, comp: true, kind: sp.type}));
   const offense = `<div class="pcard"><h3 class="pgh">${HUD.icon('crosshair')}Weapons</h3>${prow(pilot.length ? 'Pilot guns' : '', 'cannon', pilot)}${turretRows.map(r => prow(tidy(r.k), 'gatling', r.items)).join('')}</div>`;
   const sysCard = (title, ic, kinds) => { const it = cItems(kinds); if (!it.length) return ''; const subs = kinds.map(k => ({k, items: it.filter(x => x.kind === k)})).filter(x => x.items.length); return `<div class="pcard"><h3 class="pgh">${HUD.icon(ic)}${title}</h3>${subs.map(x => prow(subs.length > 1 ? CKIND[x.k].label : '', KICON[x.k], x.items)).join('')}</div>`; };
+  // overview: one card per job the ship does, with that job's totals above the parts that produce them
+  const overview = () => {
+    const card = (ic, title, stats, body, cls = '') => `<div class="pcard ${cls}"><div class="ohd"><h3 class="pgh">${HUD.icon(ic)}${title}</h3>${stats ? `<div class="ototals">${stats}</div>` : ''}</div>${body}</div>`;
+    const guns = [], add = (k, ic, x) => { let g = guns.find(t => t.k === k); if (!g) guns.push(g = {k, ic, items: []}); g.items.push(x); };
+    for (const x of wItems) { const pdc = /pdc/i.test(x.sp.mount || ''), g = x.sp.group || ''; pdc ? add('Point defence', 'gatling', x) : /turret/i.test(g) ? add(tidy(g), 'gatling', x) : add('Ship guns', 'cannon', x); }
+    guns.sort((a, b) => (b.k === 'Ship guns') - (a.k === 'Ship guns') || (a.k === 'Point defence') - (b.k === 'Point defence') || a.k.localeCompare(b.k, undefined, {numeric: true}));
+    const rows = (kinds, extra = '') => `<div class="pflow">${kinds.map(k => prow(CKIND[k].label, KICON[k], cItems([k]))).join('')}${extra}</div>`, has = k => cItems([k]).length;
+    const sig = PL.armor ? HUD.armorTiles(PL.armor, 'sig') : '';
+    return `<div class="ovw">${wItems.length ? card('crosshair', 'Firepower', tileDps, `${alphaStrip(wItemsNow())}<div class="pflow">${guns.map(g => prow(g.k, g.ic, g.items)).join('')}</div>`, 'wide') : ''}`
+      + (has('Shield') || PL.armor ? card('shield', 'Defence', tileShield, (has('Shield') ? rows(['Shield']) : '') + (PL.armor ? `<div class="plab arl" title="Stock figures from the wiki">Armour · % is damage it stops</div>${HUD.armorTiles(PL.armor, 'armor')}` : '')) : '')
+      + `<div class="pcol">${has('PowerPlant') || has('Cooler') ? card('bolt', 'Power &amp; cooling', tilePower, rows(['PowerPlant', 'Cooler'])) : ''}${has('QuantumDrive') || has('Radar') || sig ? card('qd', 'Travel &amp; sensors', tileQd, rows(['QuantumDrive', 'Radar'], sig ? `<div class="prow"><div class="plab" title="How visible the armour makes the ship">Signatures</div><div class="tiles small sigcol">${sig}</div></div>` : '')) : ''}</div></div>`;
+  };
   const out = `<div class="pcols"><div class="pcol">${offense}</div><div class="pcol">${sysCard('Defense', 'shield', ['Shield'])}${sysCard('Power &amp; cooling', 'bolt', ['PowerPlant', 'Cooler'])}${sysCard('Propulsion &amp; sensors', 'qd', ['QuantumDrive', 'Radar'])}</div></div>`;
   let l2rail = '';
   if (L2) {
     const all = wItems.concat(cItems(Object.keys(CKIND))), sel = all.find(x => x.sp.port_id === PSEL);
-    l2rail = sel ? slotDetail(sel.sp, sel.comp, sel.kind)
+    l2rail = sel ? slotDetail(sel.sp, sel.comp, sel.kind) + (ovwOn ? shoppingList() : '')
       : shoppingList() + (PL.armor ? `<h3 class="pgh">${HUD.icon('shield')}Armour &amp; signatures</h3><p class="gline">Stock figures · % is damage the armour stops</p>${HUD.armorTiles(PL.armor)}` : '') + '<p class="gline">Click a part to see and change it here.</p>';
   }
   const sizes = [...new Set(PL.spots.filter(x => x.editable).map(x => x.max))].sort();
@@ -1852,7 +1871,7 @@ function renderPlannerIcons(mode) {
   el.innerHTML = head +
     (waiting.length ? `<div class="empty">Fetching ${waiting.join(', ')}… (one request each, then cached for a week)</div>` : '') +
     verWarn() + seenLine(observed, obsDiff) +
-    (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + summary + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? planTable() : out}</div><aside class="srail">${l2rail}</aside></div>` : out) +
+    (disCount() ? `<div class="excl">${disCount()} slot${disCount() === 1 ? '' : 's'} left out of these totals <button onclick="setDis(PL.spots.concat(PL.components||[]).map(x=>x.port_id),false)">count all again</button></div>` : '') + (ovwOn ? '' : summary) + (L2 ? `<div class="l2grid"><div class="l2main">${mode === 'table' ? planTable() : overview()}</div><aside class="srail">${l2rail}</aside></div>` : out) +
     `<details class="fine"><summary>Bulk edit &amp; saved loadouts${LOS.length ? ' (' + LOS.length + ')' : ''}</summary><div class="bulkrow">${bulk}<button onclick="PICKS={};renderPlanner()">reset to stock</button></div>
       <div class="ctl" style="margin-top:8px"><input type="text" id="loname" placeholder="name this loadout" value="${esc(PLNAME)}" oninput="PLNAME=this.value"><button onclick="saveLoadout()">save loadout</button></div>${los}</details>` +
     `<details class="fine"><summary>About these numbers</summary><div class="empty">Click a tile to change that slot. ✎ marks a change from stock. Stock data is from the Star Citizen Wiki (game version ${esc(PL.version || '?')}) and may differ from your build. DPS is the wiki's per-weapon figure summed: it ignores heat, power, ammo limits and whether turrets are manned. Power segments: generated by power plants vs drawn by the listed components (weapons and other systems also draw power and are not counted). Prices are community-reported (UEX via the wiki). Planning only; nothing here changes the game.</div></details>`;
@@ -1905,7 +1924,7 @@ function renderPlannerTable() {
 }
 let HVIEW = store.get('hview') || 'summary';
 const HVIEWS = [['summary', 'Summary', 'list'], ['icons', 'Icon view', 'gear'], ['table', 'Loadout planner', 'rack']];
-function setHView(v) { HVIEW = v; store.set('hview', v); renderPlanner(); }
+function setHView(v) { if (v !== HVIEW) PSEL = ''; HVIEW = v; store.set('hview', v); renderPlanner(); }
 function renderPlanner() {
   if (L2 && HVIEW === 'summary') HVIEW = 'icons';
   $('hview').innerHTML = HVIEWS.filter(v => !L2 || v[0] !== 'summary').map(v => L2 && v[0] === 'icons' ? ['icons', 'Overview', v[2]] : v).map(([k, l, ic]) => `<button class="${HVIEW === k ? 'on' : ''}" onclick="setHView('${k}')">${HUD.icon(ic)}${l}</button>`).join('');

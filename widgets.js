@@ -505,7 +505,8 @@ const HUD = (() => {
   // ------------------------------------------------------------------ armour (stock figures from the wiki; telemetry only reports hull health)
   const DMGT = [['physical', 'Physical', 'ammo'], ['energy', 'Energy', 'bolt'], ['distortion', 'Distortion', 'noise'], ['thermal', 'Thermal', 'flame']];
   /** One tile per damage type: how much gets through the armour (lower is better) and how much the shield blocks at best. */
-  function armorTiles(ar) {
+  /** part: undefined = everything, 'armor' = armour only, 'sig' = one tile per signature */
+  function armorTiles(ar, part) {
     if (!ar) return '';
     const tl = DMGT.map(([k, label, ic]) => {
       const t = ar.takes && ar.takes[k], sb = ar.shield_blocks && ar.shield_blocks[k];
@@ -515,6 +516,11 @@ const HUD = (() => {
     }).join('');
     const sg = ar.signal || {}, sig = [['ir', 'IR'], ['em', 'EM'], ['cs', 'Cross-sec.']].filter(([k]) => sg[k] != null)
       .map(([k, l]) => `<span class="${sg[k] < .95 ? 'good' : sg[k] > 1.05 ? 'warnc' : ''}"><i>${l}</i> ×${(+sg[k]).toFixed(2)}</span>`).join('');
+    if (part === 'sig') return [['ir', 'IR'], ['em', 'EM'], ['cs', 'cross-sec.']].filter(([k]) => sg[k] != null).map(([k, l]) => `<div class="tile ${sg[k] < .95 ? 'ok' : sg[k] > 1.05 ? 'warn' : 'cy'} pt" title="How visible the armour makes the ship on radar (${l}). Below 1 is stealthier.">${icon('radar')}<b>×${(+sg[k]).toFixed(2)}</b><small>${l}</small></div>`).join('');
+    if (part === 'armor') {
+      const one = (k, l) => ar.deflect && ar.deflect[k] ? `<div class="tile cy pt" title="A shot has to do more than this much ${l} damage on its own to get through full-health armour.">${icon('cannon')}<b>${ar.deflect[k]}</b><small>defl. ${l}</small></div>` : '';
+      return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${one('physical', 'phys.')}${one('energy', 'energy')}${tl}</div>`;
+    }
     const df = ar.deflect && Object.keys(ar.deflect).length ? `<div class="tile cy pt" title="Per-shot deflection rating from the wiki. The closest figure to alpha resistance; its exact in-game effect is not documented in the data.">${icon('cannon')}<b>${Object.values(ar.deflect).join(' / ')}</b><small>alpha deflect ${Object.keys(ar.deflect).map(k => k.slice(0, 4)).join(' / ')}</small></div>` : '';
     return `<div class="tiles small armor"><div class="tile cy pt">${icon('shield')}<b>${compact(ar.armor_hp)}</b><small>armour hp</small></div><div class="tile cy pt">${icon('ship')}<b>${compact(ar.hull_hp)}</b><small>hull hp</small></div>${df}${tl}${sig ? `<div class="tile cy pt sigs" title="How visible the armour makes the ship on radar. Below 1 is stealthier.">${icon('radar')}<b>${sig}</b><small>signatures</small></div>` : ''}</div>`;
   }
