@@ -45,17 +45,24 @@ const HUD = (() => {
     return s + '</svg>';
   }
 
-  /** Scrolling heading tape. */
+  /** Heading without the 359 -> 0 jump, so a turn through north animates the short way round. */
+  let HU = null;
+  function unwrap(h) { if (h == null) return HU = null; HU = HU == null ? h : HU + ((h - HU) % 360 + 540) % 360 - 180; return HU; }
+
+  /** Scrolling heading tape: the marks are drawn once and the strip slides. */
+  let TAPEH = null;
   function compass(h) {
-    const W = 340, H = 50, cx = W / 2, span = 100;
+    const W = 340, H = 50, cx = W / 2, k = W / 100;
     let s = `<svg class="tape" viewBox="0 0 ${W} ${H}" width="100%">`;
     if (h != null) {
-      const first = Math.floor((h - span / 2) / 5) * 5;
-      for (let d = first; d <= h + span / 2; d += 5) {
-        const x = cx + (d - h) * (W / span), dd = ((d % 360) + 360) % 360, major = dd % 15 === 0;
-        s += `<path class="tick" d="M${x.toFixed(1)} ${major ? 14 : 20}V28"/>`;
-        if (dd % 30 === 0) s += `<text class="${dd % 90 === 0 ? 'card-pt' : 'tnum'}" x="${x.toFixed(1)}" y="42">${{0: 'N', 90: 'E', 180: 'S', 270: 'W'}[dd] || dd}</text>`;
+      const jump = TAPEH == null || Math.abs(h - TAPEH) > 180; TAPEH = h;   // passing north: the strip restarts, without sliding all the way back
+      s += `<g class="slide" style="transform:translateX(${(cx - h * k).toFixed(1)}px)${jump ? ';transition:none' : ''}">`;
+      for (let d = -60; d <= 420; d += 5) {
+        const x = (d * k).toFixed(1), dd = (d + 360) % 360;
+        s += `<path class="tick" d="M${x} ${dd % 15 === 0 ? 14 : 20}V28"/>`;
+        if (dd % 30 === 0) s += `<text class="${dd % 90 === 0 ? 'card-pt' : 'tnum'}" x="${x}" y="42">${{0: 'N', 90: 'E', 180: 'S', 270: 'W'}[dd] || dd}</text>`;
       }
+      s += '</g>';
     }
     s += `<path class="caret" d="M${cx - 6} 2h12l-6 9z"/><text class="hdg" x="${cx}" y="${H - 1}" style="display:none"></text></svg>`;
     return s;
@@ -324,15 +331,15 @@ const HUD = (() => {
       return `<div class="lbar">${chip('at', hier.length ? esc(hier.join(' › ')) : 'unknown')}${chip('law', jur ? esc(jur) : '')}${arm ? '<span class="bdg ok">ARMISTICE</span>' : arm === false ? '<span class="bdg warn">NO ARMISTICE</span>' : ''}${chip('you', esc(c.en(g(A + 'locomotion')).toLowerCase()))}${chip('role', seat ? esc(c.en(g(A + 'crew_role')).toLowerCase()) : '')}${chip('mode', g(A + 'operator_mode') ? esc(c.en(g(A + 'operator_mode')).toLowerCase()) : '')}${chip('seat', seat ? esc(m ? m[1].toLowerCase() : seat.replace(/_\d+$/, '')) : '', seat)}${to && /ALIGNING|TRAVELING|COOLDOWN/.test(Qs) ? chip('to', esc(to)) : ''}</div>`;
     }
     // compass rose: ring rotates so current heading is at the top
-    const cx = 100, cy = 100, r = 74, rot = h == null ? 0 : -h;
-    let rose = `<g transform="rotate(${rot.toFixed(1)} ${cx} ${cy})">`;
+    const cx = 100, cy = 100, r = 74, rot = h == null ? 0 : -unwrap(h);
+    let rose = `<g class="slide" style="transform-origin:${cx}px ${cy}px;transform:rotate(${rot.toFixed(1)}deg)">`;
     for (let d = 0; d < 360; d += 5) {
       const [x0, y0] = polar(cx, cy, r, d), [x1, y1] = polar(cx, cy, r + (d % 30 === 0 ? 10 : d % 10 === 0 ? 6 : 3), d);
       rose += `<path class="tick" d="M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}"/>`;
     }
     for (const [d, t] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) {
       const [x, y] = polar(cx, cy, r - 12, d);
-      rose += `<text class="card-pt" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" transform="rotate(${-rot} ${x.toFixed(1)} ${y.toFixed(1)})">${t}</text>`;
+      rose += `<text class="card-pt slide" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" style="transform-origin:${x.toFixed(1)}px ${y.toFixed(1)}px;transform:rotate(${(-rot).toFixed(1)}deg)">${t}</text>`;
     }
     rose += '</g>';
     const svg = `<svg class="rose" viewBox="0 0 200 200" width="150" height="150">

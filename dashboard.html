@@ -226,8 +226,8 @@ function morphKids(a, b) {
   const want = [...b.childNodes], have = [...a.childNodes];
   want.forEach((n, i) => {
     const o = have[i];
-    if (!o) a.appendChild(n);
-    else if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) a.replaceChild(n, o);
+    if (!o) { a.appendChild(n); fadeIn(n); }
+    else if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { a.replaceChild(n, o); fadeIn(n); }
     else if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
     else { morphAttrs(o, n); morphKids(o, n); }
   });
@@ -242,7 +242,17 @@ function morphAttrs(o, n) {
   for (const {name, value} of [...n.attributes]) if (!(beat && name === 'style') && o.getAttribute(name) !== value) o.setAttribute(name, value);
   for (const {name} of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
 }
-const card = (id, title, body) => setHTML($(id), `<h2>${title}</h2>${body}`);
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
+/** New blocks fade in. Parts of a drawing (SVG) and plain text do not. */
+function fadeIn(n) { if (n instanceof HTMLElement && n.isConnected && !CALM.matches) n.animate([{opacity: 0}, {opacity: 1}], {duration: 220, easing: 'ease-out'}); }
+/** Redraw a card; when its content changes size a lot (boarding a ship, combat mode) the card grows or shrinks instead of snapping. */
+const card = (id, title, body) => {
+  const el = $(id), html = `<h2>${title}</h2>${body}`; if (el._html === html) return;
+  const h0 = CALM.matches ? 0 : el.offsetHeight; setHTML(el, html); if (!h0) return;   // 0 = on a hidden tab
+  const run = el._grow && el._grow.playState === 'running'; if (run) return;
+  const h1 = el.offsetHeight;
+  if (h1 && Math.abs(h1 - h0) > 20) el._grow = el.animate([{height: h0 + 'px', overflow: 'hidden'}, {height: h1 + 'px', overflow: 'hidden'}], {duration: 260, easing: 'ease-out'});
+};
 const none = t => `<div class="empty">${t}</div>`;
 const pill = (label, on, state, act = '') => `<span class="pill ${state ?? (on ? 'on' : 'off')}"${act}>${label}</span>`;
 
@@ -661,12 +671,13 @@ async function pollEvents() {
   }
   setTimeout(pollEvents, 1000);
 }
+let MISSED = 0;   // one failed request is a hiccup: keep the last readings, and only show "No server" after 3 in a row (about 1.5 s)
 async function pollState() {
   try {
     [S, ST] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/api/status').then(r => r.json())]);
     ARMED = !!ST.armed; CONTROL = ST.control !== false;
-    render(); updateControls();
-  } catch (e) { ST = {connected: false, note: 'No server'}; S = {}; render(); }
+    MISSED = 0; render(); updateControls();
+  } catch (e) { if (++MISSED >= 3) { ST = {connected: false, note: 'No server'}; S = {}; render(); } }
   setTimeout(pollState, 500);
 }
 $('q').addEventListener('input', () => { after = 0; clearLog(); });
