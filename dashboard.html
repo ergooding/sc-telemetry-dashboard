@@ -447,9 +447,11 @@ function sesUpdate() {
   const lamp = String(g(V + 'annunciators.hit') || ''), hitOn = !!lamp && !/NOMINAL|OFF/.test(lamp);
   if (hitOn && !SX.prevHit && SX.t) addHit(null);
   SX.prevHit = hitOn;
+  // navigation mode (needed for quantum) and switched-off generators drain the shields on purpose: that is not damage
+  const off = /NAVIGATION/.test(g(V + 'master_mode.mode') || '') || g(V + 'power.shield_generators') === false, drain = off || SX.off; SX.off = off;   // and the first reading after they come back on
   const faces = []; for (let i = 0; g(V + `shields.faces[${i}]`) != null; i++) faces.push(g(V + `shields.faces[${i}]`));
   faces.forEach((f, i) => { const p = SX.faces[i]; if (p == null || !SX.t) return;
-    if (f < p - .02) addHit(i);
+    if (f < p - .02) { if (!drain) addHit(i); }
     else if (f > p + 1e-4 && dt > 0) { const r = (f - p) / dt; SX.rate[i] = SX.rate[i] == null ? r : SX.rate[i] * .8 + r * .2; SX.rateT[i] = gt; } });
   SX.faces = faces;
   // quantum
@@ -469,7 +471,7 @@ function sesUpdate() {
   const sp = g(I + 'speed') || 0; SES.vPeak = Math.max(SES.vPeak, sp); SES.gPeak = Math.max(SES.gPeak, g(I + 'g_meter.max') || 0);
   if (dt) { SES.fly += dt; if (!trav) SES.dist += sp * dt; }
   // shields dropping fast (not right after quantum travel, when they refill)
-  const sl = g(V + 'shields.level'); pushSample(SX.sl, gt, sl, 2500, 250);
+  const sl = g(V + 'shields.level'); if (drain) SX.sl = []; else pushSample(SX.sl, gt, sl, 2500, 250);
   if (sl != null && SX.sl.length && gt - SX.qtEnd > 10000 && Math.max(...SX.sl.map(x => x.v)) - sl > .05) SX.trig = gt;
   if (/MAJOR/.test(g(V + 'annunciators.misl') || '')) SX.trig = gt;
   // fuel and vitals burn

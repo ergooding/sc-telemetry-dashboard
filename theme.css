@@ -385,8 +385,9 @@ svg.ship .fpct.weakf{font-size:12px;text-decoration:underline}svg.ship .seg.weak
 .mpill{float:right;display:inline-flex;gap:0;margin-top:-2px}.mpill button{background:none;border:1px solid #1d4a5a;color:var(--dim);font:inherit;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;padding:2px 8px;cursor:pointer}
 .mpill button.on{color:var(--acc);border-color:var(--acc);background:rgba(56,232,255,.08)}.mpill button+button{border-left:0}
 body.combat #c-ship{border-color:var(--bad)}body.combat .qts,body.combat .hud+.tilerow .ctr{display:none}
-body.combat #c-locale>:not(h2),body.combat #c-ifcs>:not(h2){display:none}body.combat #c-locale,body.combat #c-ifcs{opacity:.7}
-body.combat #c-locale,body.combat #c-ifcs{align-self:start}
+/* old layout only: the default one has room to keep them in combat */
+body.combat:not(.l2all) #c-locale>:not(h2),body.combat:not(.l2all) #c-ifcs>:not(h2){display:none}body.combat:not(.l2all) #c-locale,body.combat:not(.l2all) #c-ifcs{opacity:.7}
+body.combat:not(.l2all) #c-locale,body.combat:not(.l2all) #c-ifcs{align-self:start}
 
 /* live component status */
 .slamp{position:absolute;top:5px;left:5px;width:8px;height:8px;border-radius:50%;background:#1a3a47}.slamp.none{opacity:.35}
