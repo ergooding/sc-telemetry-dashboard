@@ -150,7 +150,30 @@ async function jsFix() {
 }
 const inpTxt = i => i.replace(/^button(\d+)$/, 'Button $1').replace(/^hat(\d)_(\w+)$/, 'Hat $1 $2').replace(/^slider(\d)$/, 'Slider $1').replace(/^rot([xyz])$/, (_, a) => a === 'z' ? 'Twist' : 'Rotation ' + a.toUpperCase()).replace(/^[xyz]$/, a => 'Axis ' + a.toUpperCase());
 const bindTxt = i => esc(i.label) + (i.taps === '2' ? ' <i>double tap</i>' : '') + (i.combo ? ' <i>combo</i>' : '');
+// When an action applies, from the game's own grouping of its bindings
+const MAPN = {seat_general: 'Any seat', vehicle_general: 'Any vehicle', vehicle_driver: 'Driving', lights_controller: 'Lights', default: 'Menus and general', player: 'On foot', player_choice: 'Interaction', prone: 'On foot, prone', zero_gravity_eva: 'EVA', player_emotes: 'Emotes', player_input_optical_tracking: 'Head tracking', spaceship_general: 'Ship', spaceship_movement: 'Flying', spaceship_view: 'Ship view', spaceship_targeting_advanced: 'Ship targeting', spaceship_target_hailing: 'Hailing', spaceship_defensive: 'Shields and countermeasures'};
+const mapTxt = m => MAPN[m] || cap(m.replace(/^spaceship_/, 'ship ').replace(/_/g, ' '));
+const comboTxt = c => c.split('+').map(p => { const m = p.trim().match(/^(js\d+)_(.+)$/); return m ? m[1] + ' ' + inpTxt(m[2]) : p.trim(); }).join(' + ');
+function closeInp() { const p = $('js-pop'); if (!p) return; const f = p.contains(document.activeElement); p.remove(); const o = document.querySelector('#js-map .open'); if (o) { o.classList.remove('open'); if (f) o.focus(); } }
+function openInp(el) {
+  const again = el.classList.contains('open'); closeInp(); if (again) return;
+  const d = JS.devices[JSEL], inp = el.dataset.inp, by = new Map();
+  for (const x of d.inputs[inp] || []) by.set(x.map, (by.get(x.map) || []).concat(x));
+  const also = x => { const s = new Set(); for (const o of JS.devices) for (const [i, xs] of Object.entries(o.inputs)) if ((o !== d || i !== inp) && xs.some(y => y.action === x.action && y.map === x.map && !(x.combo && y.combo === x.combo))) s.add(`js${o.n} ${inpTxt(i)}`); return [...s]; };
+  const row = x => { const notes = [x.taps === '2' ? 'double tap' : '', x.combo ? 'pressed as ' + comboTxt(x.combo) : '', also(x).length ? 'also on ' + also(x).join(', ') : ''].filter(Boolean); return `<li title="${esc(x.action)}">${esc(x.label)}${notes.map(n => `<small>${esc(n)}</small>`).join('')}</li>`; };
+  const p = document.createElement('div'); p.id = 'js-pop'; p.tabIndex = -1; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', inpTxt(inp));
+  p.innerHTML = `<header><b>${esc(inpTxt(inp))}</b><button onclick="closeInp()" aria-label="Close">×</button></header>${by.size ? [...by].map(([m, xs]) => `<h4>${esc(mapTxt(m))}</h4><ul>${xs.map(row).join('')}</ul>`).join('') : '<p>You have not bound anything here.</p>'}<footer title="The game only writes down bindings you changed. Its built-in defaults are not in this file.">Game defaults are not listed</footer>`;
+  const host = $('js-map').parentElement; host.appendChild(p); el.classList.add('open');
+  const h = host.getBoundingClientRect(), r = el.getBoundingClientRect(), below = r.bottom + 6 + p.offsetHeight <= innerHeight || r.top - 6 - p.offsetHeight < 60;
+  p.style.left = Math.max(6, Math.min(r.left - h.left, h.width - p.offsetWidth - 6)) + 'px';
+  p.style.top = (below ? r.bottom - h.top + 4 : r.top - h.top - p.offsetHeight - 4) + 'px';
+  p.focus({preventScroll: true});
+}
+document.addEventListener('click', e => { const el = e.target.closest('#js-map [data-inp]'); if (el) openInp(el); else if (!e.target.closest('#js-pop')) closeInp(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeInp(); else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('#js-map [data-inp]')) { e.preventDefault(); openInp(e.target); } });
+addEventListener('resize', closeInp);
 function drawSticks() {
+  closeInp();
   const j = JS; if (!j) return;
   if (j.state !== 'ok') { setH('js-map', `<p class="empty">${esc(j.error || 'The game folder was not found.')}</p>`); return; }
   const opts = sel => j.layouts.map(l => `<option value="${esc(l.name)}"${l.name === sel ? ' selected' : ''}>${esc(l.name.replace(/\.xml$/, ''))} · ${l.when}</option>`).join('');
@@ -160,8 +183,8 @@ function drawSticks() {
   const by = i => { const k = i.match(/^button(\d+)$/); return k ? 100 + +k[1] : i.startsWith('hat') ? 50 : 0; }, midi = i => { const b = i.match(/^button(\d+)$/), m = d.vjoy && MD && MD.maps && MD.maps.find(x => b ? x.out.type === 'button' && x.out.button === +b[1] : x.out.type === 'axis' && ({RZ: 'rotz', RX: 'rotx', RY: 'roty', SL0: 'slider1', SL1: 'slider2'}[x.out.axis] || x.out.axis.toLowerCase()) === i); return m ? ` <small>from ${esc(m.label || srcTxt(m.src))}</small>` : ''; };
   const shown = d && d.picture ? new Set(d.picture.boxes.map(b => b.input)) : new Set(), rest = d ? Object.keys(d.inputs).filter(i => !shown.has(i)).sort((a, b) => by(a) - by(b)) : [];
   setH('js-map', `<div class="jsbar"><select onchange="pullSticks(this.value)" aria-label="Layout"><option value="active">In use now</option>${opts(j.file)}</select>${j.devices.map((x, i) => `<button class="${i === JSEL ? 'on' : ''}" onclick="JSEL=${i};drawSticks()">js${x.n} · ${esc(x.name)}</button>`).join('')}</div>
-    ${!d ? '<p class="empty">This layout names no joysticks.</p>' : `${d.picture ? `<div class="jspic"><img src="${d.picture.src}" alt="">${d.picture.boxes.map(b => { const it = names(b.input); return `<div class="${it.length ? 'has' : ''}" style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%" title="${esc(inpTxt(b.input) + (it.length ? ': ' + it.map(x => x.label + (x.combo ? ` (${x.combo})` : '')).join(', ') : ': not used'))}"><b>${b.tag}</b><span>${it.length ? bindTxt(it[0]) + (it.length > 1 ? ` <i>+${it.length - 1}</i>` : '') : ''}</span></div>`; }).join('')}</div>` : ''}
-    ${rest.length ? `<div class="jslist">${rest.map(i => `<div><b>${esc(inpTxt(i))}</b><span>${names(i).map(bindTxt).join(', ')}${midi(i)}</span></div>`).join('')}</div>` : d.picture ? '' : '<p class="empty">Nothing is bound to this joystick here.</p>'}`}
+    ${!d ? '<p class="empty">This layout names no joysticks.</p>' : `${d.picture ? `<div class="jspic"><img src="${d.picture.src}" alt="">${d.picture.boxes.map(b => { const it = names(b.input); return `<div class="${it.length ? 'has' : ''}" data-inp="${esc(b.input)}" role="button" tabindex="0" aria-haspopup="dialog" style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%" title="${esc(inpTxt(b.input) + (it.length ? ': ' + it.map(x => x.label + (x.combo ? ` (${x.combo})` : '')).join(', ') : ': not used'))}"><b>${b.tag}</b><span>${it.length ? bindTxt(it[0]) + (it.length > 1 ? ` <i>+${it.length - 1}</i>` : '') : ''}</span></div>`; }).join('')}</div>` : ''}
+    ${rest.length ? `<div class="jslist">${rest.map(i => `<div data-inp="${esc(i)}" role="button" tabindex="0" aria-haspopup="dialog"><b>${esc(inpTxt(i))}</b><span>${names(i).map(bindTxt).join(', ')}${midi(i)}</span></div>`).join('')}</div>` : d.picture ? '' : '<p class="empty">Nothing is bound to this joystick here.</p>'}`}
     ${j.both.length ? `<details><summary>${j.both.length} action${j.both.length > 1 ? 's' : ''} on more than one joystick</summary><div class="jslist">${j.both.map(b => `<div><b>${esc(b.label)}</b><span>${b.on.map(o => { const [n, i] = o.split(' '); return n + ' ' + esc(inpTxt(i)); }).join(' and ')}</span></div>`).join('')}</div></details>` : ''}`);
 }
 setCView(CV); pullMidi(); pullOrder(); setInterval(pullOrder, 60000);
